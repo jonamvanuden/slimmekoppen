@@ -112,9 +112,10 @@ grep -q '^DEEPINFRA_API_KEY=.\+' agent/.env || echo "⚠️  DEEPINFRA_API_KEY i
 # ------------------------------------------------------------------ verify nginx routing per (sub)domain (works before DNS)
 echo "🔎 nginx: $(grep -m1 -o 'server_name[^;]*' /etc/nginx/sites-available/slimmekoppen)"
 for n in "$DOMAIN" "www.$DOMAIN" "sanne.$DOMAIN" "henk.$DOMAIN" "noor.$DOMAIN"; do
-  got=$(curl -s -m 10 -H "Host: $n" http://127.0.0.1/ | grep -o 'data-skin="[a-z]*"' | head -1 || true)
-  api=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Host: $n" http://127.0.0.1/agent/health || true)
+  # follow the http→https redirect, but keep talking to this server
+  got=$(curl -sL -m 10 --resolve "$n:80:127.0.0.1" --resolve "$n:443:127.0.0.1" "http://$n/" | grep -o 'data-skin="[a-z]*"' | head -1 || true)
+  api=$(curl -sL -m 10 -o /dev/null -w '%{http_code}' --resolve "$n:80:127.0.0.1" --resolve "$n:443:127.0.0.1" "http://$n/agent/health" || true)
   dns=$(getent ahostsv4 "$n" | awk 'NR==1{print $1}')
   cert=$(echo | timeout 8 openssl s_client -servername "$n" -connect 127.0.0.1:443 2>/dev/null | openssl x509 -noout -ext subjectAltName 2>/dev/null | grep -o "DNS:$n" || true)
-  echo "   $n → ${got:-NO SKIN} · api $api · dns ${dns:-NONE} · https ${cert:+ok}${cert:-MISSING}"
+  echo "   $n → ${got:-NO SKIN} · api $api · dns ${dns:-NONE} · https $([ -n "$cert" ] \&\& echo ok || echo MISSING)"
 done
