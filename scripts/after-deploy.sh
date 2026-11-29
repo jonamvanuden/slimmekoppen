@@ -152,10 +152,13 @@ done
 # ------------------------------------------------------------------ verify the admin dashboard renders (logged in)
 unq() { sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
 SESSION=$(printf 'slimmekoppen|%s|%s' "$(envget ADMIN_USER | unq)" "$(envget ADMIN_PASSWORD | unq)" | sha256sum | cut -d' ' -f1)
-for path in /beheer /beheer/demos /beheer/aanvragen /beheer/aanvragen/csv; do
+ADMIN_OK=1
+[ "$(envget ADMIN_PASSWORD | unq | wc -c)" -ge 9 ] || ADMIN_OK=0
+[ "$ADMIN_OK" = 1 ] && for path in /beheer /beheer/demos /beheer/aanvragen /beheer/aanvragen/csv; do
   code=$(curl -s -o /tmp/sk-admin.html -w '%{http_code}' -H "Cookie: sk_admin=$SESSION" "http://127.0.0.1:3047$path")
   if [ "$code" = 200 ] && ! grep -q 'name="password"' /tmp/sk-admin.html; then echo "   $path → ok (logged in)"; else echo "   $path → FAILED ($code)"; exit 1; fi
 done
+[ "$ADMIN_OK" = 1 ] || { echo "   (admin dashboard check skipped: password too short)"; exit 0; }
 curl -s -H "Cookie: sk_admin=$SESSION" http://127.0.0.1:3047/beheer/demos > /tmp/sk-admin.html
 rid=$(grep -o 'href="/beheer/demos/[A-Za-z0-9_-]*"' /tmp/sk-admin.html | head -1 | cut -d/ -f4 | tr -d '"' || true)
 if [ -n "$rid" ]; then
