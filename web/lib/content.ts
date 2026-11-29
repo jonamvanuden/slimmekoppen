@@ -1,6 +1,6 @@
 import type { Lang } from "./i18n";
 
-export type IconKey = "star" | "chat" | "quote" | "file" | "radar";
+export type IconKey = "star" | "chat" | "quote" | "file" | "radar" | "target";
 
 type Content = {
   topics: { label: string; icon: IconKey }[];
@@ -27,6 +27,7 @@ type Content = {
 
 const nl: Content = {
   topics: [
+    { label: "Opdrachten", icon: "target" },
     { label: "Reviews", icon: "star" },
     { label: "Klantvragen", icon: "chat" },
     { label: "Offertes", icon: "quote" },
@@ -46,6 +47,7 @@ const nl: Content = {
     lead: "Een digitale medewerker leest, zoekt op, schrijft en controleert — net als een collega. Alleen sneller, en nooit ziek.",
   },
   capabilities: [
+    { icon: "target", title: "Opdrachten & aanbestedingen vinden", text: "Doorzoekt elke dag TenderNed, Europese aanbestedingen, bouwprojecten en nieuws, en zet de opdrachten die echt bij jou passen op een rij — met deadline en volgende stap.", example: "± 3 uur zoeken → 2 min per week" },
     { icon: "star", title: "Google-reviews beantwoorden", text: "Leest je Google-reviews, ziet waar klanten blij en boos over zijn en schrijft per review een persoonlijk antwoord. Negatieve reviews eerst.", example: "± 8 min → 20 sec per review" },
     { icon: "chat", title: "Klantvragen beantwoorden", text: "Leest elke mail of formulier, zoekt het antwoord op in jouw informatie en schrijft een reactie in jouw toon. Jij drukt alleen nog op verzenden.", example: "± 15 min → 30 sec per vraag" },
     { icon: "quote", title: "Offertes opstellen", text: "Zet een aanvraag om in een complete offerte met jouw producten, prijzen, btw en voorwaarden. Onzekere prijzen worden netjes gemarkeerd.", example: "± 45 min → 1 min per offerte" },
@@ -77,6 +79,7 @@ const nl: Content = {
 
 const de: Content = {
   topics: [
+    { label: "Aufträge", icon: "target" },
     { label: "Bewertungen", icon: "star" },
     { label: "Kundenanfragen", icon: "chat" },
     { label: "Angebote", icon: "quote" },
@@ -96,6 +99,7 @@ const de: Content = {
     lead: "Ein digitaler Mitarbeiter liest, recherchiert, schreibt und prüft – wie ein Kollege. Nur schneller und nie krank.",
   },
   capabilities: [
+    { icon: "target", title: "Aufträge & Ausschreibungen finden", text: "Durchsucht täglich europäische Ausschreibungen, Bauprojekte und News und listet die Aufträge, die wirklich zu Ihnen passen – mit Frist und nächstem Schritt.", example: "ca. 3 Std. Suche → 2 Min. pro Woche" },
     { icon: "star", title: "Google-Bewertungen beantworten", text: "Liest Ihre Google-Bewertungen, erkennt, worüber Kunden sich freuen oder ärgern, und schreibt zu jeder eine persönliche Antwort. Negative Bewertungen zuerst.", example: "ca. 8 Min. → 20 Sek. pro Bewertung" },
     { icon: "chat", title: "Kundenanfragen beantworten", text: "Liest jede E-Mail und jedes Formular, sucht die Antwort in Ihren Informationen und formuliert sie in Ihrem Ton. Sie drücken nur noch auf Senden.", example: "ca. 15 Min. → 30 Sek. pro Anfrage" },
     { icon: "quote", title: "Angebote erstellen", text: "Macht aus einer Anfrage ein vollständiges Angebot mit Ihren Produkten, Preisen, MwSt. und Bedingungen. Unsichere Preise werden sauber markiert.", example: "ca. 45 Min. → 1 Min. pro Angebot" },

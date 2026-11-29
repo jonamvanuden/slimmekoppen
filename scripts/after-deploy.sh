@@ -166,3 +166,18 @@ if [ -n "$rid" ]; then
   [ "$code" = 200 ] && echo "   /beheer/demos/<id> → ok" || { echo "   demo detail FAILED ($code)"; exit 1; }
 fi
 rm -f /tmp/sk-admin.html
+
+# ------------------------------------------------------------------ probe the public opportunity sources from this server
+cd "$ROOT/agent" && timeout 60 .venv/bin/python - <<'PY' || true
+import asyncio, httpx
+from app.tools import tenders as T
+async def main():
+    async with httpx.AsyncClient(headers={"User-Agent": T.UA, "Accept": "application/json"}, timeout=20) as c:
+        items, total = await T.tenderned(c, "schoonmaak")
+        print(f"   probe TenderNed 'schoonmaak': {total} publicaties, {len(items)} open" + (f" — e.g. {items[0].title[:60]} (sluit {items[0].deadline})" if items else ""))
+        for country, kw, cpv, lang in (("NLD", ["schoonmaak"], ["90910000"], "nld"), ("DEU", ["Reinigung"], ["90910000"], "deu")):
+            items, total, q = await T.ted(c, country, kw, cpv, lang)
+            print(f"   probe TED {country}: {len(items)} items (total {total}) query={q!r}" + (f" — e.g. {items[0].title[:60]} | {items[0].buyer[:40]} | {items[0].deadline}" if items else ""))
+asyncio.run(main())
+PY
+cd "$ROOT"

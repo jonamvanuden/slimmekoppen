@@ -23,11 +23,13 @@ import {
   Refresh,
   Shield,
   Star,
+  Target,
   Upload,
 } from "./icons";
 
 const TASK_ICONS: Record<TaskKey, (p: { size?: number }) => React.ReactElement> = {
   reviews: Star,
+  opportunities: Target,
   inquiry: Chat,
   quote: Quote,
   document: FileScan,
@@ -58,7 +60,7 @@ export default function DemoStudio() {
   const lang = useLang();
   const t = useT();
   const [website, setWebsite] = useState("");
-  const [task, setTask] = useState<TaskKey>("reviews");
+  const [task, setTask] = useState<TaskKey>("opportunities");
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -329,7 +331,7 @@ export default function DemoStudio() {
                 onChange={(e) => setText(e.target.value)}
                 placeholder={meta.placeholder}
               />
-              {task !== "research" && task !== "reviews" && (
+              {task !== "research" && task !== "reviews" && task !== "opportunities" && (
                 <label
                   className={`dropzone ${dragging ? "drag" : ""} ${file ? "has-file" : ""}`}
                   onDragOver={(e) => {

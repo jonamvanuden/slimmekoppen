@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight, Check, Play } from "./icons";
 
 const POINTS = [
+  "Vindt nieuwe opdrachten en aanbestedingen",
   "Neemt repeterend werk uit handen",
   "Verwerkt documenten en aanvragen",
   "Stelt offertes en antwoorden op",

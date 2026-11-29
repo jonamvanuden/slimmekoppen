@@ -115,7 +115,7 @@ async def test_host(browser, host: str) -> None:
         for i in range(n):
             await tiles.nth(i).click()
             assert await tiles.nth(i).get_attribute("aria-checked") == "true", f"tile {i} not selectable"
-        await tiles.nth(1).click()  # inquiry (needs input)
+        await tiles.filter(has_text=re.compile("Klantvraag|Kundenanfrage")).first.click()  # inquiry (needs input)
         await page.get_by_role("button", name=sample_btn).click()
         assert len(await page.locator("#sk-text").input_value()) > 20, "sample not filled"
         await page.locator("#sk-website").fill("")
@@ -220,7 +220,7 @@ async def demo_run(browser, sub: str = "sanne") -> None:
     print(f"\n{host} — real demo run")
     page = await browser.new_page(viewport={"width": 1366, "height": 900})
     await page.goto(f"https://{host}/#demo", wait_until="networkidle")
-    await page.locator(".task-tile").nth(1).click()  # customer inquiry
+    await page.locator(".task-tile").filter(has_text=re.compile("Klantvraag|Kundenanfrage")).first.click()
     await page.locator("#sk-website").fill(SITE)
     await page.get_by_role("button", name="Beispiel einfügen" if german else "Voorbeeld invullen").click()
     await page.locator(".studio-submit .btn-primary").click()
@@ -244,6 +244,31 @@ async def demo_run(browser, sub: str = "sanne") -> None:
     await page.close()
 
 
+async def opportunities_run(browser) -> None:
+    """The showcase job against a real company with lots of public tenders (cleaning)."""
+    host = f"sanne.{SITE}"
+    print(f"\n{host} — real 'opdrachten & aanbestedingen' run (hago.nl)")
+    page = await browser.new_page(viewport={"width": 1366, "height": 900})
+    await page.goto(f"https://{host}/#demo", wait_until="networkidle")
+    await page.locator(".task-tile").filter(has_text="aanbestedingen").first.click()
+    await page.locator("#sk-website").fill("hago.nl")
+    await page.locator(".studio-submit .btn-primary").click()
+    try:
+        await expect(page.locator(".result")).to_be_visible(timeout=240000)
+        log = await page.locator(".console-log").inner_text()
+        for line in log.splitlines():
+            if any(w in line for w in ("TenderNed", "TED", "Web “", "Nieuws “", "passende", "Beste match", "Zoektermen", "CPV")):
+                print("    " + line.strip())
+        links = await page.locator(".result-body h4 a").count()
+        assert links >= 1, "no opportunities in the result"
+        first = await page.locator(".result-body h4 a").first.get_attribute("href")
+        ok(f"{links} opportunities, first: {first}")
+    except Exception as e:  # noqa: BLE001
+        err = await page.locator(".run-error").inner_text() if await page.locator(".run-error").count() else ""
+        fail(host, f"opportunities run: {err or str(e).splitlines()[0]}")
+    await page.close()
+
+
 async def main() -> int:
     async with async_playwright() as p:
         browser = await p.chromium.launch()
@@ -252,6 +277,7 @@ async def main() -> int:
         if RUN_DEMO:
             await demo_run(browser, "sanne")
             await demo_run(browser, "felix")
+            await opportunities_run(browser)
         await browser.close()
     print()
     if failures:

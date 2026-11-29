@@ -573,7 +573,8 @@ code { background: var(--soft); padding: 2px 6px; border-radius: 6px; }
 .henk-member.m1 { animation-delay: -1.5s; transform: translateY(18px); }
 .henk-member.m2 { animation-delay: -3s; }
 .henk-member.m3 { animation-delay: -4.5s; transform: translateY(18px); }
-.henk-member.m4 { animation-delay: -2.2s; grid-column: 1 / -1; justify-self: center; width: calc(50% - 8px); }
+.henk-member.m4 { animation-delay: -2.2s; }
+.henk-member.m5 { animation-delay: -3.7s; transform: translateY(18px); }
 @keyframes floaty { 50% { translate: 0 -6px; } }
 .henk-bubble {
   position: absolute; top: 0; left: 8%; right: 20%; background: var(--ink); color: #fff; font-weight: 600; font-size: 15.5px;
@@ -858,7 +859,7 @@ code { background: var(--soft); padding: 2px 6px; border-radius: 6px; }
 .kind-reviews .md h4 { margin-top: 26px; font-size: 16.5px; }
 .kind-reviews .md h4 strong { color: #c62828; }
 [data-skin="noor"] .kind-reviews .md h4 strong { color: var(--red); }
-@media (max-width: 640px) { .henk-member.m4 { width: 100%; } }
+@media (max-width: 640px) { .henk-member.m5 { transform: none; } }
 
 /* contact: carried-over savings + admin */
 .contact-roi { display: grid; gap: 2px; padding: 18px 22px; margin-top: 24px; border-left: 4px solid var(--orange); }
@@ -1093,3 +1094,10 @@ a.kpi:hover { box-shadow: 0 18px 40px -16px rgba(15, 17, 21, .22); }
   .felix-points li { font-size: 16px; }
   .felix-badge { bottom: 10px; left: 12px; padding: 9px 12px; }
 }
+
+/* opportunities result */
+.kind-opportunities .md h3 { font-size: 19px; margin: 28px 0 4px; padding-top: 14px; border-top: 2px solid var(--ink); }
+.kind-opportunities .md h4 { font-size: 17.5px; margin: 20px 0 2px; }
+.kind-opportunities .md h4 a { color: var(--ink); text-decoration: none; }
+.kind-opportunities .md h4 a:hover { color: var(--orange); text-decoration: underline; }
+.kind-opportunities .md h4 + p { font-size: 14.5px; color: var(--muted); margin: 2px 0 8px; }

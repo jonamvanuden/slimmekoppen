@@ -1,4 +1,5 @@
 export const TASK: Record<string, string> = {
+  opportunities: "Opdrachten vinden",
   reviews: "Google-reviews",
   inquiry: "Klantvraag",
   quote: "Offerte",

@@ -25,6 +25,18 @@ const common = {
 /** All demo inputs below are fictional / anonymised. */
 export const TASKS: TaskMeta[] = [
   {
+    key: "opportunities",
+    label: "Opdrachten & aanbestedingen vinden",
+    short: "Doorzoekt TenderNed, EU-aanbestedingen, projecten en nieuws op opdrachten die bij jouw bedrijf passen.",
+    result: "Lijst met echte, open kansen",
+    inputLabel: "Waar zoek je naar? (optioneel) — regio, type klant, minimale omvang",
+    placeholder: "Leeg laten = op basis van je website. Of bijv. “Alleen provincie Utrecht, liefst scholen en zorginstellingen.”",
+    optionalInput: true,
+    badge: "Nieuw",
+    sample: "Vooral opdrachten in onze eigen regio, bij scholen, zorginstellingen, gemeenten en woningcorporaties.",
+    steps: [common.intake, common.company, { key: "analyze", label: "Zoekplan maken" }, { key: "sources", label: "Bronnen doorzoeken" }, { key: "execute", label: "Kansen beoordelen" }, common.finalize],
+  },
+  {
     key: "reviews",
     label: "Google-reviews beantwoorden",
     short: "Zoekt je bedrijf op Google, analyseert de reviews en schrijft per review een antwoord.",
@@ -32,7 +44,6 @@ export const TASKS: TaskMeta[] = [
     inputLabel: "Laat leeg — dan haalt hij je Google-reviews zelf op. Of plak hier reviews",
     placeholder: "Leeg laten = reviews van Google ophalen. Of plak reviews, bijv. uit Google Maps, Trustpilot of Facebook.",
     optionalInput: true,
-    badge: "Nieuw",
     sample:
       "Marieke B. ★★★★★ — 2 weken geleden\nSuper geholpen! Binnen een dag langs geweest en alles netjes opgeruimd achtergelaten. Aanrader.\n\nPeter van D. ★★☆☆☆ — 1 maand geleden\nVakwerk, maar twee keer een afspraak verzet zonder bericht vooraf. Ik heb er een vrije dag voor opgenomen.\n\nAnoniem ★★★★☆ — 3 maanden geleden\nGoede prijs en vriendelijke monteur. De offerte duurde wel een week voordat ik hem kreeg.\n\nS. Yilmaz ★☆☆☆☆ — 1 week geleden\nNa de reparatie lekt het nog steeds. Gebeld maar niemand belt terug.",
     steps: [common.intake, common.company, { key: "reviews", label: "Reviews verzamelen" }, { key: "analyze", label: "Reviews analyseren" }, { key: "execute", label: "Antwoorden schrijven" }, common.review, common.finalize],
@@ -94,6 +105,18 @@ const de = {
 /** German demo tasks (felix). All samples are fictional. */
 export const TASKS_DE: TaskMeta[] = [
   {
+    key: "opportunities",
+    label: "Aufträge & Ausschreibungen finden",
+    short: "Durchsucht EU-Ausschreibungen, Projekte und News nach Aufträgen, die zu Ihrem Unternehmen passen.",
+    result: "Liste echter, offener Chancen",
+    inputLabel: "Wonach suchen Sie? (optional) – Region, Kundentyp, Mindestgröße",
+    placeholder: "Leer lassen = auf Basis Ihrer Website. Oder z. B. „Nur NRW, am liebsten Schulen und Kliniken.“",
+    optionalInput: true,
+    badge: "Neu",
+    sample: "Vor allem Aufträge in unserer Region, bei Schulen, Kliniken, Kommunen und Wohnungsbaugesellschaften.",
+    steps: [de.intake, de.company, { key: "analyze", label: "Suchplan erstellen" }, { key: "sources", label: "Quellen durchsuchen" }, { key: "execute", label: "Chancen bewerten" }, de.finalize],
+  },
+  {
     key: "reviews",
     label: "Google-Bewertungen beantworten",
     short: "Findet Ihr Unternehmen bei Google, analysiert die Bewertungen und schreibt zu jeder eine Antwort.",
@@ -101,7 +124,6 @@ export const TASKS_DE: TaskMeta[] = [
     inputLabel: "Leer lassen – dann holt Felix Ihre Google-Bewertungen selbst. Oder hier Bewertungen einfügen",
     placeholder: "Leer lassen = Bewertungen von Google abrufen. Oder Bewertungen einfügen, z. B. aus Google Maps, Trustpilot oder ProvenExpert.",
     optionalInput: true,
-    badge: "Neu",
     sample:
       "Katrin M. ★★★★★ — vor 2 Wochen\nSuper schnell geholfen! Am nächsten Tag war jemand da und alles wurde sauber hinterlassen. Absolut empfehlenswert.\n\nThomas W. ★★☆☆☆ — vor 1 Monat\nGute Arbeit, aber der Termin wurde zweimal ohne Vorwarnung verschoben. Ich hatte mir extra frei genommen.\n\nAnonym ★★★★☆ — vor 3 Monaten\nFairer Preis und freundlicher Monteur. Auf das Angebot musste ich allerdings eine Woche warten.\n\nM. Yıldız ★☆☆☆☆ — vor 1 Woche\nNach der Reparatur tropft es immer noch. Angerufen, aber niemand ruft zurück.",
     steps: [de.intake, de.company, { key: "reviews", label: "Bewertungen sammeln" }, { key: "analyze", label: "Bewertungen analysieren" }, { key: "execute", label: "Antworten schreiben" }, de.review, de.finalize],

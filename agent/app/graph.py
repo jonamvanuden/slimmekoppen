@@ -8,6 +8,7 @@ Every node reports what it is doing through the run's channel, which the visitor
 from __future__ import annotations
 
 import asyncio
+from datetime import date
 import json
 import logging
 import re
@@ -25,6 +26,7 @@ from .i18n import TASK_LABELS as TASK_LABELS_I18N, VAT as VAT_BY_LANG
 from .llm import LLM, LLMError, source
 from .tools.documents import document_to_text
 from .tools.reviews import find_place_reviews
+from .tools.tenders import gather_opportunities
 from .tools.search import find_competitors
 from .tools.web import Page, pages_digest, read_site
 
@@ -49,6 +51,12 @@ T: dict[str, dict[str, str]] = {
         "drafts": "Conceptantwoorden", "drafts_sub": "*Klaar om te plaatsen — eerst de reviews die aandacht nodig hebben.*",
         "urgent": "**reageer vandaag**", "customer": "Klant", "answer": "Antwoord", "no_answer": "(geen antwoord gegenereerd)",
         "maps": "Bekijk de reviews op Google Maps", "reviews_title": "Reviewanalyse en {n} antwoorden",
+        "opp_title": "{n} kansen voor {c}", "opp_result_title": "{n} actuele opdrachten en kansen",
+        "opp_searched": "Doorzocht: TenderNed ({tn} publicaties), TED ({ted} EU-aankondigingen) en {web} web- en nieuwsresultaten → {cand} kandidaten → {n} passend.",
+        "opp_deadline": "sluit {d}", "opp_days": "nog {n} dagen", "opp_match": "match {s}%", "opp_why": "Waarom", "opp_next": "Volgende stap",
+        "opp_tenders": "Openbare aanbestedingen", "opp_projects": "Projecten, aanvragen en nieuws",
+        "opp_none": "Vandaag geen open opdracht gevonden die goed past. Een digitale medewerker houdt dit dagelijks bij en meldt nieuwe kansen zodra ze verschijnen.",
+        "opp_first_mail": "Eerste mail voor: {c}",
     },
     "de": {
         "reply_for": "Antwort im Namen von {c}", "subject": "Betreff", "internal_notes": "Interne Notizen (nicht mitsenden)",
@@ -66,6 +74,12 @@ T: dict[str, dict[str, str]] = {
         "drafts": "Antwortentwürfe", "drafts_sub": "*Bereit zum Veröffentlichen – zuerst die Bewertungen, die Aufmerksamkeit brauchen.*",
         "urgent": "**heute antworten**", "customer": "Kunde", "answer": "Antwort", "no_answer": "(keine Antwort erzeugt)",
         "maps": "Bewertungen auf Google Maps ansehen", "reviews_title": "Bewertungsanalyse und {n} Antworten",
+        "opp_title": "{n} Chancen für {c}", "opp_result_title": "{n} aktuelle Aufträge und Chancen",
+        "opp_searched": "Durchsucht: TED ({ted} EU-Bekanntmachungen) und {web} Web- und News-Ergebnisse → {cand} Kandidaten → {n} passend.",
+        "opp_deadline": "Frist {d}", "opp_days": "noch {n} Tage", "opp_match": "Übereinstimmung {s} %", "opp_why": "Warum", "opp_next": "Nächster Schritt",
+        "opp_tenders": "Öffentliche Ausschreibungen", "opp_projects": "Projekte, Anfragen und News",
+        "opp_none": "Heute keinen offenen Auftrag gefunden, der gut passt. Ein digitaler Mitarbeiter prüft das täglich und meldet neue Chancen, sobald sie erscheinen.",
+        "opp_first_mail": "Erste E-Mail für: {c}",
     },
 }
 
@@ -99,6 +113,8 @@ class State(TypedDict, total=False):
     reviews: list[dict[str, Any]]
     place: dict[str, Any]
     lang: str
+    opportunities: list[dict[str, Any]]
+    opp_stats: dict[str, Any]
 
 
 # ------------------------------------------------------------------ helpers
@@ -319,17 +335,44 @@ async def fetch_reviews(state: State, config: RunnableConfig) -> State:
     return {"reviews": reviews, "place": place}
 
 
+async def fetch_opportunities(state: State, config: RunnableConfig) -> State:
+    ch, _ = _ctx(config)
+    await ch.step("sources", "Bronnen doorzoeken")
+    a = state.get("analysis") or {}
+    p = state.get("profile") or {}
+    keywords = [k for k in (a.get("zoektermen") or []) if isinstance(k, str) and k.strip()][:6]
+    if not keywords:
+        keywords = [x for x in (p.get("diensten") or [])[:4] if isinstance(x, str)] or [p.get("sector") or ""]
+    cpvs = [re.sub(r"\D", "", str(c))[:8] for c in (a.get("cpv") or [])]
+
+    async def on_log(msg: str) -> None:
+        await ch.emit("log", msg)
+
+    items, stats = await gather_opportunities(
+        lang=state.get("lang") or "nl", keywords=keywords, cpvs=cpvs,
+        web_queries=[q for q in a.get("web_zoekopdrachten") or [] if isinstance(q, str)],
+        news_queries=[q for q in a.get("nieuws_zoekopdrachten") or [] if isinstance(q, str)],
+        on_log=on_log,
+    )
+    tenders = [o for o in items if o.source in ("TenderNed", "TED")]
+    for o in sorted(tenders, key=lambda o: o.days_left() if o.days_left() is not None else 999)[:4]:
+        await ch.emit("source", o.title[:90], url=o.url)
+    await ch.step_done(f"{len(items)} kandidaten gevonden")
+    return {"opportunities": [o.compact() for o in items], "opp_stats": stats}
+
+
 async def analyze(state: State, config: RunnableConfig) -> State:
     ch, llm = _ctx(config)
     task = state["task"]
     label = {"inquiry": "Klantvraag analyseren", "quote": "Aanvraag analyseren",
              "document": "Gegevens uit document halen", "research": "Onderzoeksvragen bepalen",
-             "reviews": "Reviews analyseren"}[task]
+             "reviews": "Reviews analyseren", "opportunities": "Zoekplan maken"}[task]
     await ch.step("analyze", label)
     try:
         analysis = await llm.json(
             P.ANALYZE[task].format(bedrijf=_company(state),
-                                   input=_reviews_block(state) if task == "reviews" else _input_block(state)),
+                                   input=_reviews_block(state) if task == "reviews" else _input_block(state),
+                                   profiel=_profile_json(state)),
             max_tokens=1800 if task == "document" else 900,
         )
     except LLMError as e:
@@ -345,6 +388,11 @@ async def analyze(state: State, config: RunnableConfig) -> State:
         for item in (analysis.get("gevraagd") or [])[:6]:
             qty = f"{item.get('aantal')} {item.get('eenheid') or ''} " if item.get("aantal") else ""
             await ch.emit("fact", f"Gevraagd: {qty}{item.get('omschrijving')}")
+    elif task == "opportunities":
+        await ch.emit("fact", "Zoektermen: " + ", ".join(analysis.get("zoektermen") or []))
+        if analysis.get("cpv"):
+            await ch.emit("fact", "CPV-codes: " + ", ".join(analysis["cpv"]))
+        await ch.emit("fact", f"Regio: {analysis.get('regio') or '—'} · ideale klant: {analysis.get('ideale_klant') or '—'}")
     elif task == "reviews":
         per = analysis.get("per_review") or []
         pos = sum(1 for x in per if x.get("sentiment") == "positief")
@@ -363,7 +411,7 @@ async def analyze(state: State, config: RunnableConfig) -> State:
             await ch.emit("fact", f"Onderzoeksvraag: {q}")
     for m in (analysis.get("ontbrekende_info") or [])[:3]:
         await ch.emit("log", f"Ontbreekt nog: {m}")
-    await ch.step_done("Analyse klaar")
+    await ch.step_done("Zoekplan klaar" if task == "opportunities" else "Analyse klaar")
     return {"analysis": analysis}
 
 
@@ -373,7 +421,7 @@ async def execute(state: State, config: RunnableConfig) -> State:
     revising = state.get("revisions", 0) > 0
     label = {"inquiry": "Antwoord schrijven", "quote": "Offerte opstellen",
              "document": "Verwerkingsrapport maken", "research": "Rapport schrijven",
-             "reviews": "Antwoorden schrijven"}[task]
+             "reviews": "Antwoorden schrijven", "opportunities": "Kansen beoordelen"}[task]
     await ch.step("execute", ("Verbeteren: " if revising else "") + label)
     p = state.get("profile") or {}
     fb = ""
@@ -399,6 +447,35 @@ async def execute(state: State, config: RunnableConfig) -> State:
         n_site = sum(r["prijsbron"] == "website" for r in draft["regels"])
         await ch.emit("fact", f"{len(draft['regels'])} offerteregels · {n_site} met prijs van de website")
         await ch.emit("fact", f"Totaal {eur(draft['totaal_incl'], state.get('lang') or 'nl')} incl. btw (berekend, niet geschat)")
+    elif task == "opportunities":
+        cands = state.get("opportunities") or []
+        draft = {"kansen": [], "samenvatting": "", "outreach": None}
+        if cands:
+            await ch.emit("log", f"{len(cands)} kandidaten beoordelen op vakgebied, regio en deadline…")
+            a = state.get("analysis") or {}
+            # tenders first, then web; keep the prompt small
+            ordered = sorted(cands, key=lambda c: (c["source"] not in ("TenderNed", "TED"), c.get("days_left") is None))[:70]
+            slim = [{k: c.get(k) for k in ("id", "source", "title", "buyer", "place", "deadline", "days_left", "kind", "summary")}
+                    for c in ordered]
+            draft = await llm.json(
+                P.RANK_OPPORTUNITIES.format(
+                    bedrijf=common["bedrijf"], diensten=a.get("diensten_samengevat") or "", regio=a.get("regio") or "",
+                    klant=a.get("ideale_klant") or "", vandaag=date.today().isoformat(),
+                    kandidaten=source("kandidaten", json.dumps(slim, ensure_ascii=False), 30000),
+                    aanspreekvorm=common["aanspreekvorm"],
+                ),
+                max_tokens=3000,
+            )
+            known = {c["id"] for c in cands}
+            draft["kansen"] = [k for k in draft.get("kansen") or [] if k.get("id") in known][:12]
+            if draft.get("outreach") and draft["outreach"].get("id") not in known:
+                draft["outreach"] = None
+        n = len(draft["kansen"])
+        await ch.emit("fact", f"{n} passende kansen" if n else "Geen passende kansen gevonden")
+        if n:
+            best = next((c for c in cands if c["id"] == draft["kansen"][0]["id"]), None)
+            if best:
+                await ch.emit("fact", f"Beste match ({int(_num(draft['kansen'][0].get('score'), 0))}%): {best['title'][:90]}")
     elif task == "reviews":
         await ch.emit("log", f"Per review een persoonlijk antwoord schrijven in de stijl van {common['bedrijf']}…")
         draft = await llm.json(
@@ -484,7 +561,7 @@ async def finalize(state: State, config: RunnableConfig) -> State:
     except LLMError:
         est = {}
     defaults = {"inquiry": (15, 120), "quote": (45, 20), "document": (20, 80), "research": (240, 2),
-                "reviews": (8, 30)}[state["task"]]
+                "reviews": (8, 30), "opportunities": (180, 4)}[state["task"]]
     minutes = int(min(max(_num(est.get("handmatig_minuten"), defaults[0]), 3), 480))
     per_month = int(min(max(_num(est.get("aantal_per_maand"), defaults[1]), 1), 2000))
     roi = {
@@ -571,6 +648,9 @@ def render(state: State) -> dict[str, Any]:
 
     if task == "reviews":
         return render_reviews(state, company)
+
+    if task == "opportunities":
+        return render_opportunities(state, company)
 
     if task == "document":
         a = d.get("analysis") or state.get("analysis") or {}
@@ -661,6 +741,57 @@ def render_reviews(state: State, company: str) -> dict[str, Any]:
             "data": {"place": place, "analysis": a, "replies": replies}}
 
 
+def render_opportunities(state: State, company: str) -> dict[str, Any]:
+    t = lambda k, **kw: _t(state, k, **kw)  # noqa: E731
+    d = state.get("draft") or {}
+    by_id = {c["id"]: c for c in state.get("opportunities") or []}
+    st = state.get("opp_stats") or {}
+    picks = [(k, by_id[k["id"]]) for k in d.get("kansen") or [] if k.get("id") in by_id]
+    tenders = [(k, c) for k, c in picks if c["source"] in ("TenderNed", "TED")]
+    others = [(k, c) for k, c in picks if c["source"] not in ("TenderNed", "TED")]
+
+    out = [f"## {t('opp_title', n=len(picks), c=company)}", "", d.get("samenvatting") or "", "",
+           "*" + t("opp_searched", tn=st.get("tenderned_total", 0), ted=st.get("ted_total", 0),
+                   web=st.get("web", 0), cand=len(by_id), n=len(picks)) + "*"]
+
+    def block(k: dict[str, Any], c: dict[str, Any]) -> list[str]:
+        meta = []
+        if c.get("buyer"):
+            meta.append(f"**{c['buyer']}**")
+        if c.get("place"):
+            meta.append(c["place"])
+        if c.get("deadline"):
+            dl = c.get("days_left")
+            meta.append(t("opp_deadline", d=c["deadline"]) + (f" ({t('opp_days', n=dl)})" if dl is not None else ""))
+        meta.append(f"{c['source']}" + (f" · {c['kind']}" if c.get("kind") and c["source"] != "Web" else ""))
+        meta.append(t("opp_match", s=int(_num(k.get("score"), 0))))
+        lines = ["", f"#### [{_cell(c['title'])}]({c['url']})", " · ".join(meta), ""]
+        if k.get("waarom"):
+            lines.append(f"**{t('opp_why')}:** {k['waarom']}")
+            lines.append("")
+        if k.get("actie"):
+            lines.append(f"**{t('opp_next')}:** {k['actie']}")
+        return lines
+
+    if tenders:
+        out += ["", f"### {t('opp_tenders')}"]
+        for k, c in tenders:
+            out += block(k, c)
+    if others:
+        out += ["", f"### {t('opp_projects')}"]
+        for k, c in others:
+            out += block(k, c)
+    if not picks:
+        out += ["", t("opp_none")]
+    o = d.get("outreach")
+    if o and o.get("email") and o.get("id") in by_id:
+        out += ["", "---", "", f"### {t('opp_first_mail', c=by_id[o['id']]['title'][:80])}",
+                f"**{t('subject')}:** {o.get('onderwerp', '')}", "", o["email"]]
+    copy = "\n\n".join(f"{c['title']}\n{c['url']}\n{k.get('actie', '')}" for k, c in picks)
+    return {"kind": "opportunities", "title": t("opp_result_title", n=len(picks)),
+            "markdown": "\n".join(out), "copy_text": copy, "data": {"picks": [c for _, c in picks], "stats": st}}
+
+
 # ------------------------------------------------------------------ wiring
 def route_after_intake(state: State) -> str:
     return "read_document" if state.get("has_upload") else "research_company"
@@ -670,6 +801,15 @@ def route_after_company(state: State) -> str:
     return {"research": "research_competitors", "reviews": "fetch_reviews"}.get(state["task"], "analyze")
 
 
+def route_after_analyze(state: State) -> str:
+    return "fetch_opportunities" if state["task"] == "opportunities" else "execute"
+
+
+def route_after_execute(state: State) -> str:
+    # ranking is already a judgement step; a second review would only add waiting time
+    return "finalize" if state["task"] == "opportunities" else "review"
+
+
 def build_graph():
     g = StateGraph(State)
     g.add_node("intake", intake)
@@ -677,6 +817,7 @@ def build_graph():
     g.add_node("research_company", research_company)
     g.add_node("research_competitors", research_competitors)
     g.add_node("fetch_reviews", fetch_reviews)
+    g.add_node("fetch_opportunities", fetch_opportunities)
     g.add_node("analyze", analyze)
     g.add_node("execute", execute)
     g.add_node("review", review)
@@ -688,8 +829,9 @@ def build_graph():
     g.add_conditional_edges("research_company", route_after_company, ["research_competitors", "fetch_reviews", "analyze"])
     g.add_edge("research_competitors", "analyze")
     g.add_edge("fetch_reviews", "analyze")
-    g.add_edge("analyze", "execute")
-    g.add_edge("execute", "review")
+    g.add_conditional_edges("analyze", route_after_analyze, ["fetch_opportunities", "execute"])
+    g.add_edge("fetch_opportunities", "execute")
+    g.add_conditional_edges("execute", route_after_execute, ["review", "finalize"])
     g.add_conditional_edges("review", after_review, ["execute", "finalize"])
     g.add_edge("finalize", END)
     return g.compile()

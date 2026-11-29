@@ -116,6 +116,16 @@ class FakeLLM:
                     "acties": ["Bevestig afspraken per sms"]}
         if "openbaar antwoord" in prompt:
             return {"antwoorden": [{"nr": 1, "antwoord": "Sorry Kees, bel ons even."}, {"nr": "2", "antwoord": "Dank je Ans!"}]}
+        if "Maak een zoekplan" in prompt:
+            return {"diensten_samengevat": "Installateur voor cv en warmtepompen", "zoektermen": ["warmtepomp", "installatie"],
+                    "cpv": ["45331000", "abc"], "regio": "Overijssel", "ideale_klant": "scholen en woningcorporaties",
+                    "web_zoekopdrachten": ["nieuwbouw school Zwolle"], "nieuws_zoekopdrachten": ["woningcorporatie verduurzaming Zwolle"]}
+        if "accountmanager van" in prompt:
+            return {"samenvatting": "Twee sterke kansen.", "kansen": [
+                {"id": "tn-1", "score": 88, "waarom": "Gemeente Zwolle zoekt installateur.", "actie": "Inschrijven voor 12 jan."},
+                {"id": "web-9", "score": 71, "waarom": "Nieuwe school, installateur nog onbekend.", "actie": "Bel de aannemer."},
+                {"id": "verzonnen", "score": 99, "waarom": "x", "actie": "y"}],
+                "outreach": {"id": "web-9", "onderwerp": "Installatie nieuwe school", "email": "Beste aannemer, ..."}}
         if "Stel een offerte op" in prompt:
             return {"titel": "Offerte warmtepomp", "inleiding": "Bedankt!", "regels": [
                 {"omschrijving": "Hybride warmtepomp", "aantal": 1, "eenheid": "st", "prijs_per_eenheid": "4.250,00", "prijsbron": "indicatief"},
@@ -163,6 +173,34 @@ async def fake_place(query, website):
 async def no_place(query, website):
     return None
 
+
+async def fake_opps(*, lang, keywords, cpvs, web_queries, news_queries, on_log=None):
+    from app.tools.tenders import Opportunity
+    assert cpvs == ["45331000", ""] or "45331000" in cpvs
+    if on_log:
+        await on_log(f"TenderNed “{keywords[0]}”: 120 publicaties, 3 nog open")
+    items = [Opportunity("tn-1", "TenderNed", "Vervanging cv door warmtepompen scholen", "https://www.tenderned.nl/aankondigingen/overzicht/1",
+                         buyer="Gemeente Zwolle", deadline="2099-01-12", kind="Aankondiging opdracht"),
+             Opportunity("web-9", "Web", "Nieuwbouw basisschool De Esch", "https://example.nl/school", buyer="example.nl")]
+    return items, {"tenderned_total": 120, "ted_total": 4, "web": 1}
+
+
+G.gather_opportunities = fake_opps
+
+
+G.gather_opportunities = fake_opps
+async def fake_opps(*, lang, keywords, cpvs, web_queries, news_queries, on_log=None):
+    from app.tools.tenders import Opportunity
+    assert cpvs == ["45331000", ""] or "45331000" in cpvs
+    if on_log:
+        await on_log(f"TenderNed “{keywords[0]}”: 120 publicaties, 3 nog open")
+    items = [Opportunity("tn-1", "TenderNed", "Vervanging cv door warmtepompen scholen", "https://www.tenderned.nl/aankondigingen/overzicht/1",
+                         buyer="Gemeente Zwolle", deadline="2099-01-12", kind="Aankondiging opdracht"),
+             Opportunity("web-9", "Web", "Nieuwbouw basisschool De Esch", "https://example.nl/school", buyer="example.nl")]
+    return [o.compact() and o for o in items], {"tenderned_total": 120, "ted_total": 4, "web": 1}
+
+
+G.gather_opportunities = fake_opps
 
 G.find_place_reviews = fake_place
 G.read_site = fake_read_site
@@ -236,6 +274,18 @@ async def graph_tests() -> None:
     assert ev[-1]["kind"] == "error" and "Plak een paar reviews" in ev[-1]["message"], ev[-1]
     print("✓ reviews (none found → friendly error)")
     G.find_place_reviews = fake_place
+
+    ev, run = await run_graph("opportunities")
+    assert ev[-1]["kind"] == "done", ev[-1]
+    md = run["result"]["markdown"]
+    assert "[Vervanging cv door warmtepompen scholen](https://www.tenderned.nl/aankondigingen/overzicht/1)" in md, md
+    assert "Openbare aanbestedingen" in md and "Projecten, aanvragen en nieuws" in md and "verzonnen" not in md
+    assert "Eerste mail voor: Nieuwbouw basisschool" in md and "match 88%" in md
+    assert not any(e["step"] == "review" for e in ev), "opportunities should skip the review step"
+    print("✓ opportunities — tenders + projects ranked, invented ids dropped, outreach mail")
+    ev, run = await run_graph("opportunities", lang="de")
+    assert "Öffentliche Ausschreibungen" in run["result"]["markdown"] and "Suchplan erstellen" in [e["message"] for e in ev]
+    print("✓ opportunities in German")
 
     ev, run = await run_graph("research")
     assert ev[-1]["kind"] == "done" and any(e["step"] == "competitors" for e in ev)
@@ -337,6 +387,42 @@ def http_test() -> None:
     print(f"✓ http + sse — {len(kinds)} live events, replay ok, leads ok, admin api ok")
 
 
+def tender_unit_tests() -> None:
+    from datetime import date, timedelta
+    from app.tools import tenders as TT
+    today = date.today()
+    fut = (today + timedelta(days=30)).isoformat() + "T12:00:00"
+    past = (today - timedelta(days=3)).isoformat() + "T12:00:00"
+    ok = {"typePublicatie": {"omschrijving": "Aankondiging opdracht"}, "publicatiestatus": {"code": "PUB"}, "sluitingsDatum": fut}
+    assert TT._tns_open(ok, today)
+    assert not TT._tns_open({**ok, "sluitingsDatum": past}, today)
+    assert not TT._tns_open({**ok, "typePublicatie": {"omschrijving": "Aankondiging gegunde opdracht"}}, today)
+    pin = {"typePublicatie": {"omschrijving": "Vooraankondiging"}, "publicatieDatum": today.isoformat()}
+    assert TT._tns_open(pin, today)
+    qs = TT._ted_queries("NLD", ["schoonmaak", "glas bewassing"], ["90910000", "x"])
+    assert qs[0].startswith("buyer-country=NLD") and 'FT~(schoonmaak OR "glas bewassing")' in qs[0] and "90910000" in qs[0]
+    assert TT._pick({"nld": "Titel", "eng": ["Title"]}, ("nld",)) == "Titel" and TT._pick(["a"], ()) == "a"
+    import httpx
+    if hasattr(httpx, "MockTransport"):
+        sample = {"content": [{"publicatieId": "451258", "publicatieDatum": today.isoformat(),
+                               "typePublicatie": {"code": "AAO", "omschrijving": "Aankondiging opdracht"},
+                               "aanbestedingNaam": "Schoonmaak scholen", "opdrachtgeverNaam": "Gemeente X",
+                               "sluitingsDatum": fut, "publicatiestatus": {"code": "PUB"}, "opdrachtBeschrijving": "Dagelijks  onderhoud",
+                               "link": {"href": "https://www.tenderned.nl/aankondigingen/overzicht/451258"}}],
+                  "totalElements": 7}
+        def handler(req):
+            assert req.url.params["search"] == "schoonmaak" and "publicatieDatumVanaf" in req.url.params
+            return httpx.Response(200, json=sample)
+        async def go():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+                return await TT.tenderned(c, "schoonmaak")
+        items, total = asyncio.run(go())
+        assert total == 7 and items[0].buyer == "Gemeente X" and items[0].summary == "Dagelijks onderhoud" and items[0].days_left() == 30
+        print("✓ tenders unit (incl. TenderNed parsing)")
+    else:
+        print("✓ tenders unit (TenderNed parsing skipped: no httpx)")
+
+
 def unit_tests() -> None:
     from app.safety import UnsafeUrl, normalize_website
 
@@ -414,6 +500,7 @@ def read_site_test() -> None:
 
 if __name__ == "__main__":
     unit_tests()
+    tender_unit_tests()
     read_site_test()
     asyncio.run(graph_tests())
     http_test()

@@ -6,6 +6,7 @@ TASK_LABELS = {
     "document": "Document verwerken",
     "research": "Bedrijfs- & concurrentieonderzoek",
     "reviews": "Google-reviews beantwoorden",
+    "opportunities": "Opdrachten & aanbestedingen vinden",
 }
 
 PROFILE = """Hieronder staan pagina's van de website {website}. Stel een bedrijfsprofiel op dat een nieuwe medewerker
@@ -87,6 +88,27 @@ Geef JSON:
   "acties": [str]                     // 2-4 concrete verbeteracties voor het bedrijf
 }}
 Prioriteit "hoog" = negatieve review met een concreet probleem dat snel een reactie verdient.""",
+    "opportunities": """Maak een zoekplan om ECHTE, actuele opdrachten te vinden voor {bedrijf}: openbare aanbestedingen
+(TenderNed, TED), bouw- en ontwikkelprojecten, en organisaties die een leverancier zoeken.
+Eventuele wens van de ondernemer (regio, type klant, omvang):
+
+{input}
+
+Bedrijfsprofiel:
+{profiel}
+
+Geef JSON:
+{{
+  "diensten_samengevat": str,        // 1 zin: wat verkoopt dit bedrijf aan wie
+  "zoektermen": [str],               // 4-6 KORTE trefwoorden (1-2 woorden) zoals ze in titels van aanbestedingen staan,
+                                     // bv. "schoonmaak", "glasbewassing", "groenonderhoud", "installatie warmtepomp"
+  "cpv": [str],                      // 2-5 passende CPV-codes van 8 cijfers (zonder controlecijfer), bv. "90910000"
+  "regio": str,                      // waar ze werken, bv. "provincie Utrecht" of "landelijk"
+  "ideale_klant": str,               // bv. "scholen, zorginstellingen en kantoren"
+  "web_zoekopdrachten": [str],       // 3-4 zoekopdrachten naar organisaties/projecten die NU zo'n leverancier nodig hebben
+                                     // (bv. "nieuwbouw kantoor Utrecht oplevering 2027", "offerte aanvraag glasbewassing VvE")
+  "nieuws_zoekopdrachten": [str]     // 2-3 zoekopdrachten naar recent nieuws over projecten/uitbreidingen in de regio
+}}""",
     "research": """De ondernemer wil een onderzoek naar het eigen bedrijf en de concurrentie.
 Eventuele vraag of focus van de ondernemer:
 
@@ -194,6 +216,32 @@ Regels:
 
 Geef JSON:
 {{"antwoorden": [{{"nr": number, "antwoord": str}}]}}"""
+
+RANK_OPPORTUNITIES = """Je bent accountmanager van {bedrijf}. Beoordeel welke van deze gevonden kansen echt interessant zijn.
+
+Bedrijf: {diensten}
+Regio: {regio} · Ideale klant: {klant}
+Vandaag: {vandaag}
+
+Gevonden kandidaten (JSON, alleen deze bestaan — verzin niets):
+{kandidaten}
+
+Regels:
+- score 0-100: past de opdracht bij wat dit bedrijf levert, ligt het in hun regio (landelijke opdrachten kunnen ook),
+  is het haalbaar (genoeg dagen tot de deadline), is het een concrete kans (geen algemeen nieuws of vacature)?
+- Neem alleen kandidaten met score >= 55 op, maximaal 12, beste eerst.
+- "waarom": 1 concrete zin met feiten uit de kandidaat (opdrachtgever, omvang, locatie).
+- "actie": 1 concrete volgende stap (bv. "Vóór 12 jan inschrijven via Mercell; vraag de bestekstukken op",
+  "Bel de projectontwikkelaar: installatiepartner nog niet bekend").
+- "outreach": schrijf voor de beste kans die GEEN aanbesteding is een korte eerste e-mail (max 120 woorden,
+  aanspreekvorm {aanspreekvorm}). Geen verzonnen namen of feiten. Laat weg als er zo'n kans niet is.
+
+Geef JSON:
+{{
+  "samenvatting": str,               // 2 zinnen: wat is er gevonden, waar zit de beste kans
+  "kansen": [{{"id": str, "score": number, "waarom": str, "actie": str}}],
+  "outreach": {{"id": str, "onderwerp": str, "email": str}} | null
+}}"""
 
 REVIEW = """Je bent de kwaliteitscontroleur. Controleer het resultaat van de taak "{taak}" voor {bedrijf}.
 

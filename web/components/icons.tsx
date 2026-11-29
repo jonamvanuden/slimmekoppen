@@ -59,6 +59,14 @@ export const Star = ({ size = 28, className }: P) => (
   </svg>
 );
 
+export const Target = ({ size = 28, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <circle cx="12" cy="12" r="8.5" />
+    <circle cx="12" cy="12" r="4.5" />
+    <path d="M12 12 20 4M16.5 4H20v3.5" />
+  </svg>
+);
+
 export const Upload = ({ size = 22, className }: P) => (
   <svg {...base(size)} className={className}>
     <path d="M12 15V4M7 8.5 12 4l5 4.5M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15" />

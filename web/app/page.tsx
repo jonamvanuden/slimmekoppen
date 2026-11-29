@@ -5,7 +5,7 @@ import HeroHenk from "@/components/HeroHenk";
 import HeroNoor from "@/components/HeroNoor";
 import HeroSanne from "@/components/HeroSanne";
 import RoiCalculator from "@/components/RoiCalculator";
-import { ArrowRight, Chat, Check, FileScan, Play, Quote, Radar, Shield, Star } from "@/components/icons";
+import { ArrowRight, Chat, Check, FileScan, Play, Quote, Radar, Shield, Star, Target } from "@/components/icons";
 import { CONTENT, type IconKey } from "@/lib/content";
 import { getSkin, getT } from "@/lib/server-skin";
 import { HERO, LANG_OF } from "@/lib/skin";
@@ -16,6 +16,7 @@ const ICONS: Record<IconKey, (p: { size?: number }) => React.ReactElement> = {
   quote: Quote,
   file: FileScan,
   radar: Radar,
+  target: Target,
 };
 
 export default async function Home() {

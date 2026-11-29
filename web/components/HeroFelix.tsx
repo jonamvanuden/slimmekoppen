@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight, Check, Play } from "./icons";
 
 const POINTS = [
+  "Findet neue Aufträge und Ausschreibungen",
   "Beantwortet Kundenanfragen und Google-Bewertungen",
   "Erstellt Angebote in Minuten statt Stunden",
   "Verarbeitet Rechnungen und Dokumente",

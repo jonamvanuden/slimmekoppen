@@ -6,13 +6,14 @@ const SAYS: Record<string, string> = {
   Daan: "12 facturen ingeboekt",
   Lotte: "3 concurrenten bekeken",
   Noah: "5 Google-reviews beantwoord",
+  Mila: "4 nieuwe aanbestedingen gevonden",
 };
 
 /** The team, each with what they just finished. */
 export default function HeroHenk() {
   return (
     <div className="henk-team" aria-hidden>
-      {(['inquiry', 'quote', 'document', 'research', 'reviews'] as const).map((k) => PERSONAS[k]).map((p, i) => (
+      {(['inquiry', 'quote', 'document', 'research', 'reviews', 'opportunities'] as const).map((k) => PERSONAS[k]).map((p, i) => (
         <div key={p.name} className={`henk-member m${i}`}>
           <Avatar p={p} size={76} />
           <div>
