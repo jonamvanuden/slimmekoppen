@@ -65,7 +65,7 @@ jobs:
           rsync -az --delete \
             --exclude '.git/' --exclude '.github/' \
             --exclude '.env' --exclude '.env.*.local' \
-            --exclude 'agent/.venv/' --exclude '__pycache__/' \
+            --exclude 'agent/.venv/' --exclude 'agent/.playwright/' --exclude '.crawl4ai/' --exclude '__pycache__/' \
             --exclude 'web/.next/cache/' \
             -e "ssh -i ~/.ssh/id_deploy" \
             ./ "$SSH_USER@$SSH_HOST:/srv/slimmekoppen/"
