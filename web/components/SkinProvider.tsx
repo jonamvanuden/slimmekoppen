@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useContext } from "react";
-import type { Skin } from "@/lib/skin";
+import { DICTS } from "@/lib/i18n";
+import { LANG_OF, type Skin } from "@/lib/skin";
 
 const SkinContext = createContext<Skin>("sanne");
 
@@ -10,3 +11,5 @@ export function SkinProvider({ skin, children }: { skin: Skin; children: React.R
 }
 
 export const useSkin = () => useContext(SkinContext);
+export const useLang = () => LANG_OF[useContext(SkinContext)];
+export const useT = () => DICTS[LANG_OF[useContext(SkinContext)]];

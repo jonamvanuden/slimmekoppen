@@ -93,6 +93,20 @@ class LLM:
             await self._client.aclose()
 
 
+class LangLLM:
+    """Same interface as LLM, but every prompt asks for output in another language."""
+
+    def __init__(self, inner: LLM, note: str) -> None:
+        self.inner = inner
+        self.note = note
+
+    async def chat(self, prompt: str, **kw: Any) -> str:
+        return await self.inner.chat(prompt + self.note, **kw)
+
+    async def json(self, prompt: str, **kw: Any) -> dict[str, Any]:
+        return await self.inner.json(prompt + self.note, **kw)
+
+
 def strip_thinking(text: str) -> str:
     """Reasoning models sometimes leak <think>…</think>; never show that to visitors."""
     return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()

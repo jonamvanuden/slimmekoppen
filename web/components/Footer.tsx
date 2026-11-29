@@ -1,21 +1,26 @@
 import Link from "next/link";
+import { getLang, getT } from "@/lib/server-skin";
 import Logo from "./Logo";
 
-export default function Footer() {
+export default async function Footer() {
+  const t = await getT();
+  const de = (await getLang()) === "de";
   return (
     <footer className="site-footer">
       <div className="container footer-inner">
         <Logo />
         <nav className="footer-nav" aria-label="Footer">
-          <Link href="/#demo">Demo</Link>
-          <Link href="/#prijzen">Prijzen</Link>
-          <Link href="/contact">Contact</Link>
+          <Link href="/#demo">{t.footer_demo}</Link>
+          <Link href="/#prijzen">{t.nav_prices}</Link>
+          <Link href="/contact">{t.footer_contact}</Link>
         </nav>
-        <nav className="footer-legal" aria-label="Juridisch">
-          <Link href="/privacy">Privacy</Link>
-          <Link href="/colofon">Colofon</Link>
+        <nav className="footer-legal" aria-label="Legal">
+          <Link href={de ? "/datenschutz" : "/privacy"}>{t.footer_privacy}</Link>
+          <Link href={de ? "/impressum" : "/colofon"}>{t.footer_imprint}</Link>
         </nav>
-        <p className="footer-copy">© {new Date().getFullYear()} SlimmeKoppen · Zonder Hoofdpijn</p>
+        <p className="footer-copy">
+          © {new Date().getFullYear()} SlimmeKoppen · {t.tagline}
+        </p>
       </div>
     </footer>
   );

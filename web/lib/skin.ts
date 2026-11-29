@@ -3,10 +3,16 @@
  *   sanne.<domain>  — Sanne, the robot colleague (navy + electric blue) — also the default for the bare domain
  *   henk.<domain>   — a team of illustrated digital colleagues, the live log is a chat
  *   noor.<domain>   — "werkbon": bold print/poster look, the live log prints like a receipt
+ *   felix.<domain>  — German site; Felix, black/red/gold
  * Locally: henk.localhost:3047 works, or set SKIN=henk.
  */
-export type Skin = "sanne" | "henk" | "noor";
-export const SKINS: Skin[] = ["sanne", "henk", "noor"];
+import type { Lang } from "./i18n";
+
+export type Skin = "sanne" | "henk" | "noor" | "felix";
+export const SKINS: Skin[] = ["sanne", "henk", "noor", "felix"];
+
+/** felix.<domain> is the German-language site. */
+export const LANG_OF: Record<Skin, Lang> = { sanne: "nl", henk: "nl", noor: "nl", felix: "de" };
 
 export function skinFromHost(host: string | null | undefined): Skin {
   const forced = process.env.SKIN as Skin | undefined;
@@ -37,5 +43,12 @@ export const HERO: Record<Skin, { eyebrow: string; before: string; highlight: st
     after: "Zonder koppijn.",
     lead: "Geen ingewikkelde AI-verhalen. Geen eindeloze consultancytrajecten. Gewoon slimme digitale medewerkers die écht werk voor je doen. Probeer het zelf, met jouw eigen bedrijf.",
     cta: "Schrijf een werkbon",
+  },
+  felix: {
+    eyebrow: "Ohne Kopfschmerzen",
+    before: "Felix –",
+    highlight: "Ihr digitaler Mitarbeiter",
+    lead: "Keine komplizierten KI-Geschichten. Keine endlosen Beratungsprojekte. Einfach ein digitaler Mitarbeiter, der echte Arbeit erledigt. Testen Sie es selbst – mit Ihrem eigenen Unternehmen.",
+    cta: "Felix eine Aufgabe geben",
   },
 };

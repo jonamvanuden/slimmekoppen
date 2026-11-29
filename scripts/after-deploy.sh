@@ -102,7 +102,7 @@ fi
 # TLS for every name that already resolves; re-run (expanding the cert) whenever that set grows.
 if command -v certbot >/dev/null 2>&1; then
   NAMES=""
-  for n in "$DOMAIN" "www.$DOMAIN" "sanne.$DOMAIN" "henk.$DOMAIN" "noor.$DOMAIN"; do
+  for n in "$DOMAIN" "www.$DOMAIN" "sanne.$DOMAIN" "henk.$DOMAIN" "noor.$DOMAIN" "felix.$DOMAIN"; do
     getent hosts "$n" >/dev/null 2>&1 && NAMES="$NAMES $n"
   done
   NAMES="${NAMES# }"
@@ -140,7 +140,7 @@ grep -q '^DEEPINFRA_API_KEY=.\+' agent/.env || echo "⚠️  DEEPINFRA_API_KEY i
 
 # ------------------------------------------------------------------ verify nginx routing per (sub)domain (works before DNS)
 echo "🔎 nginx: $(grep -m1 -o 'server_name[^;]*' /etc/nginx/sites-available/slimmekoppen)"
-for n in "$DOMAIN" "www.$DOMAIN" "sanne.$DOMAIN" "henk.$DOMAIN" "noor.$DOMAIN"; do
+for n in "$DOMAIN" "www.$DOMAIN" "sanne.$DOMAIN" "henk.$DOMAIN" "noor.$DOMAIN" "felix.$DOMAIN"; do
   # follow the http→https redirect, but keep talking to this server
   got=$(curl -sL -m 10 --resolve "$n:80:127.0.0.1" --resolve "$n:443:127.0.0.1" "http://$n/" | grep -o 'data-skin="[a-z]*"' | head -1 || true)
   api=$(curl -sL -m 10 -o /dev/null -w '%{http_code}' --resolve "$n:80:127.0.0.1" --resolve "$n:443:127.0.0.1" "http://$n/agent/health" || true)

@@ -7,6 +7,7 @@ import logging
 import time
 from typing import Any, AsyncIterator
 
+from .i18n import translate
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -15,8 +16,9 @@ TERMINAL = {"done", "error"}
 
 
 class RunChannel:
-    def __init__(self, run_id: str, store: Store) -> None:
+    def __init__(self, run_id: str, store: Store, lang: str = "nl") -> None:
         self.run_id = run_id
+        self.lang = lang
         self.store = store
         self.started = time.monotonic()
         self.history: list[dict[str, Any]] = []
@@ -30,7 +32,7 @@ class RunChannel:
             "t": int((time.monotonic() - self.started) * 1000),
             "kind": kind,
             "step": data.pop("step", self.current_step),
-            "message": message,
+            "message": translate(self.lang, message),
             **({"data": data} if data else {}),
         }
         self.history.append(event)
@@ -81,8 +83,8 @@ class Channels:
         self.keep = keep
         self._channels: dict[str, RunChannel] = {}
 
-    def create(self, run_id: str) -> RunChannel:
-        ch = RunChannel(run_id, self.store)
+    def create(self, run_id: str, lang: str = "nl") -> RunChannel:
+        ch = RunChannel(run_id, self.store, lang)
         self._channels[run_id] = ch
         if len(self._channels) > self.keep:
             for rid in list(self._channels)[: len(self._channels) - self.keep]:

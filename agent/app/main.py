@@ -28,6 +28,7 @@ from .llm import LLM
 from .notify import notify_lead
 from .prompts import TASK_LABELS
 from .runner import Runner
+from .i18n import api_msg
 from .safety import UnsafeUrl, assert_public_host, hash_ip, lead_limiter, normalize_website, run_limiter
 from .store import LEAD_STATUSES, make_store
 from .tools.documents import ALLOWED_EXT
@@ -57,18 +58,21 @@ async def health(request: Request) -> JSONResponse:
 
 async def create_run(request: Request) -> JSONResponse:
     app = request.app.state
+    lang = "de" if request.query_params.get("lang") == "de" else "nl"
+    E = lambda m, code=400: err(api_msg(lang, m), code)  # noqa: E731
     if not run_limiter.allow(hash_ip(client_ip(request))):
-        return err("Je hebt de demo het afgelopen uur al een paar keer gebruikt. Plan gerust een gesprek, dan laten we meer zien!", 429)
+        return E("Je hebt de demo het afgelopen uur al een paar keer gebruikt. Plan gerust een gesprek, dan laten we meer zien!", 429)
 
     form = await request.form(max_files=1, max_fields=10)
+    lang = "de" if (form.get("lang") or request.query_params.get("lang")) == "de" else "nl"
     task = str(form.get("task") or "")
     if task not in TASK_LABELS:
-        return err("Kies een taak.")
+        return E("Kies een taak.")
     try:
         website = normalize_website(str(form.get("website") or ""))
         await assert_public_host(website)
     except UnsafeUrl as e:
-        return err(str(e))
+        return E(str(e))
 
     text = str(form.get("text") or "").strip()[:12000]
     upload: tuple[str, bytes] | None = None
@@ -77,20 +81,21 @@ async def create_run(request: Request) -> JSONResponse:
         name = str(f.filename)[-120:]
         ext = ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""
         if ext not in ALLOWED_EXT:
-            return err("Dit bestandstype wordt niet ondersteund. Gebruik pdf, docx, xlsx, txt, eml of een foto.")
+            return E("Dit bestandstype wordt niet ondersteund. Gebruik pdf, docx, xlsx, txt, eml of een foto.")
         data = await f.read(settings.max_upload_mb * 1024 * 1024 + 1)
         if len(data) > settings.max_upload_mb * 1024 * 1024:
-            return err(f"Het bestand is groter dan {settings.max_upload_mb} MB.")
+            return E(f"Het bestand is groter dan {settings.max_upload_mb} MB.")
         if data:
             upload = (name, data)
     await form.close()
 
     if task not in ("research", "reviews") and not text and not upload:
-        return err("Plak een bericht, beschrijf de taak of upload een document.")
+        return E("Plak een bericht, beschrijf de taak of upload een document.")
 
     try:
         utm = json.loads(str(form.get("utm") or "{}"))
         utm = {k: str(v)[:100] for k, v in utm.items() if k in ("source", "medium", "campaign", "content", "ref", "skin")}
+        utm["lang"] = lang
     except (ValueError, AttributeError):
         utm = {}
 
@@ -98,10 +103,10 @@ async def create_run(request: Request) -> JSONResponse:
     await app.store.create_run({"id": run_id, "task": task, "website": website,
                                 "ip_hash": hash_ip(client_ip(request)), "utm": utm,
                                 "input_preview": text[:1500] or None, "doc_name": upload[0] if upload else None})
-    app.channels.create(run_id)
+    app.channels.create(run_id, lang)
     app.runner.start(
         run_id,
-        {"task": task, "website": website, "user_text": text, "doc_name": upload[0] if upload else ""},
+        {"task": task, "website": website, "user_text": text, "doc_name": upload[0] if upload else "", "lang": lang},
         upload,
     )
     log.info("run %s started: %s %s", run_id, task, website)
@@ -139,12 +144,14 @@ async def run_events(request: Request) -> Any:
 
 
 async def create_lead(request: Request) -> JSONResponse:
+    lang = "de" if request.query_params.get("lang") == "de" else "nl"
     if not lead_limiter.allow(hash_ip(client_ip(request))):
-        return err("Te veel aanvragen, probeer het later nog eens.", 429)
+        return err(api_msg(lang, "Te veel aanvragen, probeer het later nog eens."), 429)
     try:
         body = await request.json()
     except ValueError:
         return err("Ongeldige aanvraag")
+    lang = "de" if body.get("lang") == "de" else lang
     if body.get("hp"):  # honeypot field
         return JSONResponse({"ok": True})
 
@@ -154,9 +161,9 @@ async def create_lead(request: Request) -> JSONResponse:
 
     name, email = s("name", 120), s("email", 200)
     if not name or not email or not EMAIL_RE.match(email):
-        return err("Vul je naam en een geldig e-mailadres in.")
+        return err(api_msg(lang, "Vul je naam en een geldig e-mailadres in."))
     if not body.get("consent"):
-        return err("Geef toestemming zodat we contact met je mogen opnemen.")
+        return err(api_msg(lang, "Geef toestemming zodat we contact met je mogen opnemen."))
     roi = body.get("roi") if isinstance(body.get("roi"), dict) else None
     lead = {
         "name": name, "email": email, "phone": s("phone", 40), "company": s("company", 160),

@@ -21,6 +21,7 @@ from langgraph.graph import END, START, StateGraph
 from . import prompts as P
 from .config import settings
 from .events import RunChannel
+from .i18n import TASK_LABELS as TASK_LABELS_I18N, VAT as VAT_BY_LANG
 from .llm import LLM, LLMError, source
 from .tools.documents import document_to_text
 from .tools.reviews import find_place_reviews
@@ -28,6 +29,49 @@ from .tools.search import find_competitors
 from .tools.web import Page, pages_digest, read_site
 
 VAT = 0.21
+
+
+# Fixed words in delivered results, per language
+T: dict[str, dict[str, str]] = {
+    "nl": {
+        "reply_for": "Antwoord namens {c}", "subject": "Onderwerp", "internal_notes": "Interne notities (niet meesturen)",
+        "quote": "Offerte", "quote_for": "Offerte namens {c}", "desc": "Omschrijving", "qty": "Aantal", "unit_price": "Prijs p/e",
+        "total": "Totaal", "subtotal": "Subtotaal", "vat": "Btw {p}%", "total_incl": "Totaal incl. btw",
+        "indicative": "Indicatieve prijs: niet gevonden op de website, graag controleren.", "terms": "Voorwaarden",
+        "valid": "Deze offerte is {d} dagen geldig.", "assumptions": "Aannames (intern)", "unit": "st",
+        "overview": "overzicht", "document": "Document", "processed": "verwerkt", "key_data": "Kerngegevens", "field": "Veld",
+        "value": "Waarde", "parties": "Partijen", "role": "Rol", "name": "Naam", "dates": "Datums", "date": "Datum",
+        "lines": "Regels", "price": "Prijs", "amounts": "Bedragen", "amount": "Bedrag", "todo": "Wat moet er gebeuren",
+        "attention": "Let op", "research": "Onderzoek: {c} en concurrenten",
+        "reviews_of": "Reviews van {c}", "google_score": "**Google-score: {r} ★** uit {t} reviews · hieronder de {n} meest relevante",
+        "avg": "**{n} reviews · gemiddeld {a} ★**", "stars": "Sterren", "count": "Aantal", "happy": "Waar klanten blij mee zijn",
+        "better": "Waar het beter kan", "theme": "Thema", "how_often": "Hoe vaak", "says": "Klant zegt", "do": "Wat ik zou doen",
+        "drafts": "Conceptantwoorden", "drafts_sub": "*Klaar om te plaatsen — eerst de reviews die aandacht nodig hebben.*",
+        "urgent": "**reageer vandaag**", "customer": "Klant", "answer": "Antwoord", "no_answer": "(geen antwoord gegenereerd)",
+        "maps": "Bekijk de reviews op Google Maps", "reviews_title": "Reviewanalyse en {n} antwoorden",
+    },
+    "de": {
+        "reply_for": "Antwort im Namen von {c}", "subject": "Betreff", "internal_notes": "Interne Notizen (nicht mitsenden)",
+        "quote": "Angebot", "quote_for": "Angebot im Namen von {c}", "desc": "Beschreibung", "qty": "Menge", "unit_price": "Einzelpreis",
+        "total": "Gesamt", "subtotal": "Zwischensumme", "vat": "MwSt. {p} %", "total_incl": "Gesamt inkl. MwSt.",
+        "indicative": "Richtpreis: nicht auf der Website gefunden, bitte prüfen.", "terms": "Bedingungen",
+        "valid": "Dieses Angebot ist {d} Tage gültig.", "assumptions": "Annahmen (intern)", "unit": "Stk.",
+        "overview": "Übersicht", "document": "Dokument", "processed": "verarbeitet", "key_data": "Eckdaten", "field": "Feld",
+        "value": "Wert", "parties": "Parteien", "role": "Rolle", "name": "Name", "dates": "Termine", "date": "Datum",
+        "lines": "Positionen", "price": "Preis", "amounts": "Beträge", "amount": "Betrag", "todo": "Was zu tun ist",
+        "attention": "Achtung", "research": "Analyse: {c} und Wettbewerber",
+        "reviews_of": "Bewertungen von {c}", "google_score": "**Google-Bewertung: {r} ★** aus {t} Bewertungen · unten die {n} relevantesten",
+        "avg": "**{n} Bewertungen · Durchschnitt {a} ★**", "stars": "Sterne", "count": "Anzahl", "happy": "Was Kunden schätzen",
+        "better": "Was besser geht", "theme": "Thema", "how_often": "Wie oft", "says": "Kunde sagt", "do": "Was ich tun würde",
+        "drafts": "Antwortentwürfe", "drafts_sub": "*Bereit zum Veröffentlichen – zuerst die Bewertungen, die Aufmerksamkeit brauchen.*",
+        "urgent": "**heute antworten**", "customer": "Kunde", "answer": "Antwort", "no_answer": "(keine Antwort erzeugt)",
+        "maps": "Bewertungen auf Google Maps ansehen", "reviews_title": "Bewertungsanalyse und {n} Antworten",
+    },
+}
+
+
+def _t(state: State, key: str, **kw: Any) -> str:
+    return T.get(state.get("lang") or "nl", T["nl"])[key].format(**kw)
 
 
 class UserFacingError(RuntimeError):
@@ -54,6 +98,7 @@ class State(TypedDict, total=False):
     revise: bool
     reviews: list[dict[str, Any]]
     place: dict[str, Any]
+    lang: str
 
 
 # ------------------------------------------------------------------ helpers
@@ -104,9 +149,9 @@ def _num(v: Any, default: float = 0.0) -> float:
     return default
 
 
-def eur(v: float) -> str:
+def eur(v: float, lang: str = "nl") -> str:
     s = f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    return f"€ {s}"
+    return f"{s} €" if lang == "de" else f"€ {s}"
 
 
 def _cell(v: Any) -> str:
@@ -350,10 +395,10 @@ async def execute(state: State, config: RunnableConfig) -> State:
     elif task == "quote":
         await ch.emit("log", "Prijzen koppelen aan de gevraagde onderdelen…")
         draft = await llm.json(P.QUOTE.format(**common), max_tokens=1600)
-        draft = compute_quote(draft)
+        draft = compute_quote(draft, VAT_BY_LANG.get(state.get("lang") or "nl", VAT))
         n_site = sum(r["prijsbron"] == "website" for r in draft["regels"])
         await ch.emit("fact", f"{len(draft['regels'])} offerteregels · {n_site} met prijs van de website")
-        await ch.emit("fact", f"Totaal {eur(draft['totaal_incl'])} incl. btw (berekend, niet geschat)")
+        await ch.emit("fact", f"Totaal {eur(draft['totaal_incl'], state.get('lang') or 'nl')} incl. btw (berekend, niet geschat)")
     elif task == "reviews":
         await ch.emit("log", f"Per review een persoonlijk antwoord schrijven in de stijl van {common['bedrijf']}…")
         draft = await llm.json(
@@ -370,13 +415,19 @@ async def execute(state: State, config: RunnableConfig) -> State:
         cdigest = "\n\n".join(source(c["url"], f"{c['naam']}\n{c['snippet']}\n{c['tekst']}", 2600) for c in comps) or "(geen gevonden)"
         a = state.get("analysis") or {}
         await ch.emit("log", "Rapport opbouwen: positionering, vergelijking, kansen…")
-        md = await llm.chat(
-            P.RESEARCH.format(
-                bedrijf=common["bedrijf"], profiel=common["profiel"], focus=a.get("focus") or "algemeen",
-                vragen="; ".join(a.get("vragen") or []), concurrenten=cdigest, feedback=fb,
-            ),
-            max_tokens=1800,
+        prompt = P.RESEARCH.format(
+            bedrijf=common["bedrijf"], profiel=common["profiel"], focus=a.get("focus") or "algemeen",
+            vragen="; ".join(a.get("vragen") or []), concurrenten=cdigest, feedback=fb,
         )
+        if state.get("lang") == "de":
+            for nl_h, de_h in (("## Samenvatting", "## Zusammenfassung"), ("## Zo presenteert", "## So präsentiert sich"),
+                               ("zich\n", "\n"), ("## Concurrentievergelijking", "## Wettbewerbsvergleich"),
+                               ("Bedrijf | Aanbod | Opvallend | Prijsindicatie", "Unternehmen | Angebot | Auffällig | Preisniveau"),
+                               ("## Kansen", "## Chancen"),
+                               ("## Drie taken die een digitale medewerker morgen kan overnemen",
+                                "## Drei Aufgaben, die ein digitaler Mitarbeiter morgen übernehmen kann")):
+                prompt = prompt.replace(nl_h, de_h)
+        md = await llm.chat(prompt, max_tokens=1800)
         draft = {"markdown": md}
 
     await ch.step_done("Concept klaar")
@@ -438,7 +489,7 @@ async def finalize(state: State, config: RunnableConfig) -> State:
     per_month = int(min(max(_num(est.get("aantal_per_maand"), defaults[1]), 1), 2000))
     roi = {
         "task": state["task"],
-        "task_label": P.TASK_LABELS[state["task"]],
+        "task_label": TASK_LABELS_I18N.get(state.get("lang") or "nl", P.TASK_LABELS)[state["task"]],
         "manual_minutes": minutes,
         "per_month": per_month,
         "agent_seconds": round(ch_seconds(ch)),
@@ -457,7 +508,7 @@ def ch_seconds(ch: RunChannel) -> float:
 
 
 # ------------------------------------------------------------------ deterministic parts
-def compute_quote(draft: dict[str, Any]) -> dict[str, Any]:
+def compute_quote(draft: dict[str, Any], vat_rate: float = VAT) -> dict[str, Any]:
     rows = []
     for r in draft.get("regels") or []:
         qty = _num(r.get("aantal"), 1) or 1
@@ -471,8 +522,9 @@ def compute_quote(draft: dict[str, Any]) -> dict[str, Any]:
             "prijsbron": "website" if r.get("prijsbron") == "website" else "indicatief",
         })
     subtotal = round(sum(r["totaal"] for r in rows), 2)
-    vat = round(subtotal * VAT, 2)
-    return {**draft, "regels": rows, "subtotaal": subtotal, "btw": vat, "totaal_incl": round(subtotal + vat, 2)}
+    vat = round(subtotal * vat_rate, 2)
+    return {**draft, "regels": rows, "subtotaal": subtotal, "btw": vat, "btw_pct": round(vat_rate * 100),
+            "totaal_incl": round(subtotal + vat, 2)}
 
 
 def _fmt_qty(q: float) -> str:
@@ -484,42 +536,46 @@ def render(state: State) -> dict[str, Any]:
     task = state["task"]
     d = state.get("draft") or {}
     company = _company(state)
+    t = lambda k, **kw: _t(state, k, **kw)  # noqa: E731
+    lang = state.get("lang") or "nl"
+    money = lambda v: eur(v, lang)  # noqa: E731
 
     if task == "inquiry":
         notes = d.get("interne_notities") or []
-        md = f"**Onderwerp:** {d.get('onderwerp', '')}\n\n{d.get('antwoord', '')}"
+        md = f"**{t('subject')}:** {d.get('onderwerp', '')}\n\n{d.get('antwoord', '')}"
         if notes:
-            md += "\n\n---\n\n#### Interne notities (niet meesturen)\n" + "\n".join(f"- {n}" for n in notes)
-        return {"kind": "email", "title": f"Antwoord namens {company}", "markdown": md,
-                "copy_text": f"Onderwerp: {d.get('onderwerp', '')}\n\n{d.get('antwoord', '')}", "data": d}
+            md += f"\n\n---\n\n#### {t('internal_notes')}\n" + "\n".join(f"- {n}" for n in notes)
+        return {"kind": "email", "title": t("reply_for", c=company), "markdown": md,
+                "copy_text": f"{t('subject')}: {d.get('onderwerp', '')}\n\n{d.get('antwoord', '')}", "data": d}
 
     if task == "quote":
-        lines = ["| Omschrijving | Aantal | Prijs p/e | Totaal |", "|---|---:|---:|---:|"]
+        lines = [f"| {t('desc')} | {t('qty')} | {t('unit_price')} | {t('total')} |", "|---|---:|---:|---:|"]
         for r in d.get("regels") or []:
             mark = "" if r["prijsbron"] == "website" else " *"
             lines.append(f"| {_cell(r['omschrijving'])}{mark} | {_fmt_qty(r['aantal'])} {_cell(r['eenheid'])} | "
-                         f"{eur(r['prijs_per_eenheid'])} | {eur(r['totaal'])} |")
-        lines += [f"| **Subtotaal** | | | **{eur(d.get('subtotaal', 0))}** |",
-                  f"| Btw 21% | | | {eur(d.get('btw', 0))} |",
-                  f"| **Totaal incl. btw** | | | **{eur(d.get('totaal_incl', 0))}** |"]
-        md = f"## {d.get('titel') or 'Offerte'}\n\n{d.get('inleiding', '')}\n\n" + "\n".join(lines)
+                         f"{money(r['prijs_per_eenheid'])} | {money(r['totaal'])} |")
+        lines += [f"| **{t('subtotal')}** | | | **{money(d.get('subtotaal', 0))}** |",
+                  f"| {t('vat', p=d.get('btw_pct', 21))} | | | {money(d.get('btw', 0))} |",
+                  f"| **{t('total_incl')}** | | | **{money(d.get('totaal_incl', 0))}** |"]
+        md = f"## {d.get('titel') or t('quote')}\n\n{d.get('inleiding', '')}\n\n" + "\n".join(lines)
         if any(r["prijsbron"] != "website" for r in d.get("regels") or []):
-            md += "\n\n\\* *Indicatieve prijs: niet gevonden op de website, graag controleren.*"
+            md += f"\n\n\\* *{t('indicative')}*"
         if d.get("voorwaarden"):
-            md += "\n\n#### Voorwaarden\n" + "\n".join(f"- {v}" for v in d["voorwaarden"])
-        md += f"\n\nDeze offerte is {int(_num(d.get('geldigheid_dagen'), 30))} dagen geldig."
+            md += f"\n\n#### {t('terms')}\n" + "\n".join(f"- {v}" for v in d["voorwaarden"])
+        md += "\n\n" + t("valid", d=int(_num(d.get("geldigheid_dagen"), 30)))
         if d.get("afsluiting"):
             md += f"\n\n{d['afsluiting']}"
         if d.get("aannames"):
-            md += "\n\n---\n\n#### Aannames (intern)\n" + "\n".join(f"- {v}" for v in d["aannames"])
-        return {"kind": "quote", "title": d.get("titel") or f"Offerte namens {company}", "markdown": md, "data": d}
+            md += f"\n\n---\n\n#### {t('assumptions')}\n" + "\n".join(f"- {v}" for v in d["aannames"])
+        return {"kind": "quote", "title": d.get("titel") or t("quote_for", c=company), "markdown": md, "data": d}
 
     if task == "reviews":
         return render_reviews(state, company)
 
     if task == "document":
         a = d.get("analysis") or state.get("analysis") or {}
-        out = [f"## {str(a.get('documenttype') or 'Document').capitalize()}: overzicht", "", a.get("samenvatting", "")]
+        dtype = str(a.get("documenttype") or t("document")).capitalize()
+        out = [f"## {dtype}: {t('overview')}", "", a.get("samenvatting", "")]
 
         def table(title: str, rows: list[dict[str, Any]], cols: list[tuple[str, str]]) -> None:
             if not rows:
@@ -529,20 +585,19 @@ def render(state: State) -> dict[str, Any]:
             for r in rows[:40]:
                 out.append("| " + " | ".join(_cell(r.get(c[0])) for c in cols) + " |")
 
-        table("Kerngegevens", a.get("velden") or [], [("veld", "Veld"), ("waarde", "Waarde")])
-        table("Partijen", a.get("partijen") or [], [("rol", "Rol"), ("naam", "Naam")])
-        table("Datums", a.get("datums") or [], [("omschrijving", "Omschrijving"), ("datum", "Datum")])
-        table("Regels", a.get("regels") or [], [("omschrijving", "Omschrijving"), ("aantal", "Aantal"),
-                                                ("prijs", "Prijs"), ("totaal", "Totaal")])
-        table("Bedragen", a.get("bedragen") or [], [("omschrijving", "Omschrijving"), ("bedrag", "Bedrag")])
+        table(t("key_data"), a.get("velden") or [], [("veld", t("field")), ("waarde", t("value"))])
+        table(t("parties"), a.get("partijen") or [], [("rol", t("role")), ("naam", t("name"))])
+        table(t("dates"), a.get("datums") or [], [("omschrijving", t("desc")), ("datum", t("date"))])
+        table(t("lines"), a.get("regels") or [], [("omschrijving", t("desc")), ("aantal", t("qty")),
+                                                  ("prijs", t("price")), ("totaal", t("total"))])
+        table(t("amounts"), a.get("bedragen") or [], [("omschrijving", t("desc")), ("bedrag", t("amount"))])
         if a.get("actiepunten"):
-            out += ["", "#### Wat moet er gebeuren", *[f"- {x}" for x in a["actiepunten"]]]
+            out += ["", f"#### {t('todo')}", *[f"- {x}" for x in a["actiepunten"]]]
         if a.get("aandachtspunten"):
-            out += ["", "#### Let op", *[f"- {x}" for x in a["aandachtspunten"]]]
-        return {"kind": "extraction", "title": f"{str(a.get('documenttype') or 'Document').capitalize()} verwerkt",
-                "markdown": "\n".join(out), "data": a}
+            out += ["", f"#### {t('attention')}", *[f"- {x}" for x in a["aandachtspunten"]]]
+        return {"kind": "extraction", "title": f"{dtype} {t('processed')}", "markdown": "\n".join(out), "data": a}
 
-    return {"kind": "report", "title": f"Onderzoek: {company} en concurrenten",
+    return {"kind": "report", "title": t("research", c=company),
             "markdown": d.get("markdown", ""), "data": {"competitors": [
                 {"naam": c["naam"], "url": c["url"]} for c in state.get("competitors") or []]}}
 
@@ -563,45 +618,45 @@ def render_reviews(state: State, company: str) -> dict[str, Any]:
     rated = [r["rating"] for r in reviews if r.get("rating")]
     avg = sum(rated) / len(rated) if rated else None
     dist = {k: sum(1 for x in rated if x == k) for k in range(5, 0, -1)}
-    out = [f"## Reviews van {place.get('name') or company}", ""]
+    t = lambda k, **kw: _t(state, k, **kw)  # noqa: E731
+    out = [f"## {t('reviews_of', c=place.get('name') or company)}", ""]
     if place.get("source") == "google" and place.get("rating"):
-        out.append(f"**Google-score: {place['rating']:.1f} ★** uit {place.get('total') or '?'} reviews · "
-                   f"hieronder de {len(reviews)} meest relevante".replace(".", ",", 1))
+        out.append(t("google_score", r=f"{place['rating']:.1f}".replace(".", ","), t=place.get("total") or "?", n=len(reviews)))
     elif avg:
-        out.append(f"**{len(reviews)} reviews · gemiddeld {avg:.1f} ★**".replace(".", ","))
+        out.append(t("avg", n=len(reviews), a=f"{avg:.1f}".replace(".", ",")))
     out += ["", a.get("samenvatting", "")]
     if rated:
-        out += ["", "| Sterren | Aantal |", "|---|---:|"] + [f"| {_stars(k)} | {v} |" for k, v in dist.items() if v]
+        out += ["", f"| {t('stars')} | {t('count')} |", "|---|---:|"] + [f"| {_stars(k)} | {v} |" for k, v in dist.items() if v]
 
     def themes(title: str, rows: list[dict[str, Any]]) -> None:
         if rows:
-            out.extend(["", f"#### {title}", "| Thema | Hoe vaak | Klant zegt |", "|---|---:|---|"])
+            out.extend(["", f"#### {title}", f"| {t('theme')} | {t('how_often')} | {t('says')} |", "|---|---:|---|"])
             out.extend(f"| {_cell(t.get('thema'))} | {_cell(t.get('aantal'))} | {_cell(t.get('citaat'))} |" for t in rows[:6])
 
-    themes("Waar klanten blij mee zijn", a.get("sterke_punten") or [])
-    themes("Waar het beter kan", a.get("verbeterpunten") or [])
+    themes(t("happy"), a.get("sterke_punten") or [])
+    themes(t("better"), a.get("verbeterpunten") or [])
     if a.get("acties"):
-        out += ["", "#### Wat ik zou doen", *[f"- {x}" for x in a["acties"]]]
+        out += ["", f"#### {t('do')}", *[f"- {x}" for x in a["acties"]]]
 
     order = {"hoog": 0, "normaal": 1, "laag": 2}
     idx = sorted(range(1, len(reviews) + 1),
                  key=lambda i: (order.get((per.get(i) or {}).get("prioriteit", "normaal"), 1), reviews[i - 1].get("rating") or 3))
-    out += ["", "---", "", "## Conceptantwoorden", "*Klaar om te plaatsen — eerst de reviews die aandacht nodig hebben.*"]
+    out += ["", "---", "", f"## {t('drafts')}", t("drafts_sub")]
     copy = []
     for i in idx:
         r = reviews[i - 1]
         prio = (per.get(i) or {}).get("prioriteit")
-        head = f"#### {_stars(r.get('rating'))}  {r.get('author') or 'Klant'}" + (f" · {r['when']}" if r.get("when") else "")
+        head = f"#### {_stars(r.get('rating'))}  {r.get('author') or t('customer')}" + (f" · {r['when']}" if r.get("when") else "")
         if prio == "hoog":
-            head += " · **reageer vandaag**"
+            head += f" · {t('urgent')}"
         quote = " ".join(r.get("text", "").split())
         quote = quote if len(quote) <= 420 else quote[:417] + "…"
-        reply = replies.get(i, "(geen antwoord gegenereerd)")
-        out += ["", head, f"> {quote}", "", f"**Antwoord:** {reply}"]
-        copy.append(f"{r.get('author') or 'Klant'} ({_stars(r.get('rating'))}):\n{reply}")
+        reply = replies.get(i, t("no_answer"))
+        out += ["", head, f"> {quote}", "", f"**{t('answer')}:** {reply}"]
+        copy.append(f"{r.get('author') or t('customer')} ({_stars(r.get('rating'))}):\n{reply}")
     if place.get("maps_url"):
-        out += ["", f"[Bekijk de reviews op Google Maps]({place['maps_url']})"]
-    return {"kind": "reviews", "title": f"Reviewanalyse en {len(replies)} antwoorden",
+        out += ["", f"[{t('maps')}]({place['maps_url']})"]
+    return {"kind": "reviews", "title": t("reviews_title", n=len(replies)),
             "markdown": "\n".join(out), "copy_text": "\n\n".join(copy),
             "data": {"place": place, "analysis": a, "replies": replies}}
 

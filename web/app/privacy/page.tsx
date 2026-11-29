@@ -1,10 +1,14 @@
 import type { Metadata } from "next";
+import { getLang } from "@/lib/server-skin";
 
-export const metadata: Metadata = { title: "Privacy" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getLang()) === "de" ? "Datenschutz" : "Privacy" };
+}
 
 const EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || "hallo@slimmekoppenzonderkoppijn.nl";
 
-export default function PrivacyPage() {
+export default async function PrivacyPage() {
+  if ((await getLang()) === "de") return <PrivacyDE />;
   return (
     <div className="container page narrow legal">
       <h1 className="page-title">Privacyverklaring</h1>
@@ -43,6 +47,54 @@ export default function PrivacyPage() {
       <p>
         Je kunt altijd vragen om inzage, correctie of verwijdering van je gegevens via{" "}
         <a href={`mailto:${EMAIL}`}>{EMAIL}</a>. Ook kun je een klacht indienen bij de Autoriteit Persoonsgegevens.
+      </p>
+    </div>
+  );
+}
+
+function PrivacyDE() {
+  return (
+    <div className="container page narrow legal">
+      <h1 className="page-title">Datenschutzerklärung</h1>
+      <p className="muted">Stand: November 2026</p>
+
+      <h2>Verantwortlicher</h2>
+      <p>
+        Verantwortlich für die Datenverarbeitung auf dieser Website ist SlimmeKoppen (Kontaktdaten siehe{" "}
+        <a href="/impressum">Impressum</a>). Fragen zum Datenschutz: <a href={`mailto:${EMAIL}`}>{EMAIL}</a>.
+      </p>
+
+      <h2>Die Demo</h2>
+      <p>
+        Wenn Sie die Demo nutzen, verarbeiten wir die Website-Adresse, den eingegebenen Text und eine ggf. hochgeladene
+        Datei ausschließlich zur Durchführung der Demo (Art. 6 Abs. 1 lit. b DSGVO). Hochgeladene Dateien werden direkt
+        nach dem Lesen gelöscht. Die Eingaben werden von einem Sprachmodell unseres KI-Dienstleisters (DeepInfra)
+        verarbeitet, der die Daten nicht zum Training von Modellen verwendet. Ihre Eingaben, das Ergebnis und das
+        Protokoll speichern wir höchstens 14 Tage; danach bleibt nur eine anonyme Statistik (welche Aufgabe, welche
+        Website, ob es geklappt hat). Ihre IP-Adresse speichern wir nicht, sondern nur einen nicht umkehrbaren Hashwert
+        zur Missbrauchsvermeidung.
+      </p>
+      <p>
+        <strong>Bitte verwenden Sie in der Demo möglichst anonymisierte Daten</strong> und keine besonderen Kategorien
+        personenbezogener Daten (z. B. Gesundheitsdaten).
+      </p>
+
+      <h2>Kontaktanfragen</h2>
+      <p>
+        Wenn Sie das Kontaktformular ausfüllen, speichern wir Ihren Namen, Ihre E-Mail-Adresse und Ihre weiteren
+        Angaben, um mit Ihnen Kontakt aufzunehmen (Art. 6 Abs. 1 lit. a DSGVO, Einwilligung). Wir speichern diese Daten
+        höchstens 12 Monate nach dem letzten Kontakt, sofern Sie nicht Kunde werden. Sie können Ihre Einwilligung
+        jederzeit widerrufen.
+      </p>
+
+      <h2>Cookies</h2>
+      <p>Diese Website verwendet keine Tracking- oder Werbe-Cookies.</p>
+
+      <h2>Ihre Rechte</h2>
+      <p>
+        Sie haben das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit
+        und Widerspruch. Wenden Sie sich dazu an <a href={`mailto:${EMAIL}`}>{EMAIL}</a>. Außerdem können Sie sich bei
+        einer Datenschutz-Aufsichtsbehörde beschweren.
       </p>
     </div>
   );

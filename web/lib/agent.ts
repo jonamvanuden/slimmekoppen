@@ -49,6 +49,7 @@ export async function startRun(input: {
   text: string;
   file: File | null;
   skin?: string;
+  lang?: string;
 }): Promise<{ run_id: string; website: string }> {
   const fd = new FormData();
   fd.set("website", input.website);
@@ -56,9 +57,14 @@ export async function startRun(input: {
   fd.set("text", input.text);
   fd.set("utm", JSON.stringify({ ...utm(), ...(input.skin ? { skin: input.skin } : {}) }));
   if (input.file) fd.set("file", input.file);
+  if (input.lang) fd.set("lang", input.lang);
   const res = await fetch(`${AGENT}/runs`, { method: "POST", body: fd });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || "De demo kon niet starten. Probeer het later nog eens.");
+  if (!res.ok)
+    throw new Error(
+      body.error ||
+        (input.lang === "de" ? "Die Demo konnte nicht gestartet werden. Bitte später erneut versuchen." : "De demo kon niet starten. Probeer het later nog eens."),
+    );
   return body;
 }
 
@@ -69,5 +75,9 @@ export async function sendLead(lead: Record<string, unknown>): Promise<void> {
     body: JSON.stringify(lead),
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || "Versturen lukte niet. Mail ons gerust direct.");
+  if (!res.ok)
+    throw new Error(
+      body.error ||
+        (lead.lang === "de" ? "Senden hat nicht geklappt. Schreiben Sie uns gern direkt eine E-Mail." : "Versturen lukte niet. Mail ons gerust direct."),
+    );
 }

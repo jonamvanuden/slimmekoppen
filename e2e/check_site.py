@@ -11,13 +11,15 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import sys
 from urllib.parse import urljoin, urlparse
 
 from playwright.async_api import Page, async_playwright, expect
 
 SITE = os.environ.get("SITE", "slimmekoppenzonderkoppijn.nl")
-HOSTS = [SITE, f"sanne.{SITE}", f"henk.{SITE}", f"noor.{SITE}"]
+HOSTS = [SITE, f"sanne.{SITE}", f"henk.{SITE}", f"noor.{SITE}", f"felix.{SITE}"]
+DUTCH_LEFTOVERS = ["Plan een gesprek", "Probeer het", "Voorbeeld invullen", "jouw ", "Klantvraag", "Offerte", "Besparing", "Prijzen"]
 RUN_DEMO = os.environ.get("RUN_DEMO") == "1"
 
 failures: list[str] = []
@@ -81,7 +83,17 @@ async def test_host(browser, host: str) -> None:
         fail(host, f"home → {r.status if r else 'no response'}")
         return
     skin = await page.get_attribute("html", "data-skin")
-    ok(f"home loads (skin={skin})")
+    lang = await page.get_attribute("html", "lang")
+    ok(f"home loads (skin={skin}, lang={lang})")
+    german = lang == "de"
+    sample_btn = "Beispiel einfügen" if german else "Voorbeeld invullen"
+    if german:
+        body = await page.locator("body").inner_text()
+        left = [w for w in DUTCH_LEFTOVERS if w in body]
+        if left:
+            fail(host, f"Dutch text on the German site: {left}")
+        else:
+            ok("whole page is German")
 
     await links_and_anchors(page, host, base)
 
@@ -104,11 +116,11 @@ async def test_host(browser, host: str) -> None:
             await tiles.nth(i).click()
             assert await tiles.nth(i).get_attribute("aria-checked") == "true", f"tile {i} not selectable"
         await tiles.nth(1).click()  # inquiry (needs input)
-        await page.get_by_role("button", name="Voorbeeld invullen").click()
+        await page.get_by_role("button", name=sample_btn).click()
         assert len(await page.locator("#sk-text").input_value()) > 20, "sample not filled"
         await page.locator("#sk-website").fill("")
         await page.locator(".studio-submit .btn-primary").click()
-        await expect(page.locator(".studio-submit .form-msg.error")).to_contain_text("website")
+        await expect(page.locator(".studio-submit .form-msg.error")).to_contain_text(re.compile("website", re.I))
 
     await check("demo: task tiles, ‘Voorbeeld invullen’, validation", demo_form, host)
 
@@ -202,20 +214,27 @@ async def test_host(browser, host: str) -> None:
     await ctx.close()
 
 
-async def demo_run(browser) -> None:
-    host = f"sanne.{SITE}"
+async def demo_run(browser, sub: str = "sanne") -> None:
+    host = f"{sub}.{SITE}"
+    german = sub == "felix"
     print(f"\n{host} — real demo run")
     page = await browser.new_page(viewport={"width": 1366, "height": 900})
     await page.goto(f"https://{host}/#demo", wait_until="networkidle")
-    await page.locator(".task-tile").nth(1).click()  # klantvraag
+    await page.locator(".task-tile").nth(1).click()  # customer inquiry
     await page.locator("#sk-website").fill(SITE)
-    await page.get_by_role("button", name="Voorbeeld invullen").click()
+    await page.get_by_role("button", name="Beispiel einfügen" if german else "Voorbeeld invullen").click()
     await page.locator(".studio-submit .btn-primary").click()
     try:
         await expect(page.locator(".console-log li").first).to_be_visible(timeout=20000)
         ok("live log streams")
         await expect(page.locator(".result")).to_be_visible(timeout=180000)
         ok("result delivered: " + (await page.locator(".result h3").inner_text()))
+        if german:
+            log = await page.locator(".console-log").inner_text()
+            res = await page.locator(".result-body").inner_text()
+            assert "Auftrag erhalten" in log and "Unternehmen analysieren" in log, "live log not German"
+            assert "Betreff" in res, "result not German"
+            ok("live log and result are German")
         await expect(page.locator(".after-run .roi")).to_be_visible()
         await page.locator(".result-actions button").first.click()
         ok("ROI + copy button")
@@ -231,7 +250,8 @@ async def main() -> int:
         for h in HOSTS:
             await test_host(browser, h)
         if RUN_DEMO:
-            await demo_run(browser)
+            await demo_run(browser, "sanne")
+            await demo_run(browser, "felix")
         await browser.close()
     print()
     if failures:

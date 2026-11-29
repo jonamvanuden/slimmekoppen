@@ -9,7 +9,8 @@ from typing import Any
 
 from .config import settings
 from .events import Channels
-from .llm import LLM
+from .i18n import LANG_NOTE
+from .llm import LLM, LangLLM
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -31,7 +32,9 @@ class Runner:
         t.add_done_callback(self.tasks.discard)
 
     async def _run(self, run_id: str, state: dict[str, Any], upload: tuple[str, bytes] | None) -> None:
-        ch = self.channels.get(run_id) or self.channels.create(run_id)
+        lang = state.get("lang", "nl")
+        ch = self.channels.get(run_id) or self.channels.create(run_id, lang)
+        llm = LangLLM(self.llm, LANG_NOTE[lang]) if lang in LANG_NOTE else self.llm
         if self.sem.locked():
             self.waiting += 1
             await ch.emit("queue", f"Even geduld: er {'is' if self.waiting == 1 else 'zijn'} {self.waiting} demo('s) voor je bezig…")
@@ -45,7 +48,7 @@ class Runner:
                     self.graph.ainvoke(
                         {**state, "has_upload": upload is not None},
                         config={
-                            "configurable": {"channel": ch, "llm": self.llm, "upload": upload},
+                            "configurable": {"channel": ch, "llm": llm, "upload": upload},
                             "recursion_limit": 30,
                         },
                     ),

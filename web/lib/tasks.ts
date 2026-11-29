@@ -1,4 +1,5 @@
 import type { TaskKey } from "./agent";
+import type { Lang } from "./i18n";
 
 export type TaskMeta = {
   key: TaskKey;
@@ -82,7 +83,78 @@ export const TASKS: TaskMeta[] = [
   },
 ];
 
-export const taskByKey = (k: TaskKey) => TASKS.find((t) => t.key === k)!;
+const de = {
+  intake: { key: "intake", label: "Auftrag erhalten" },
+  document: { key: "document", label: "Dokument lesen" },
+  company: { key: "company", label: "Unternehmen analysieren" },
+  review: { key: "review", label: "Qualitätskontrolle" },
+  finalize: { key: "finalize", label: "Übergeben" },
+};
+
+/** German demo tasks (felix). All samples are fictional. */
+export const TASKS_DE: TaskMeta[] = [
+  {
+    key: "reviews",
+    label: "Google-Bewertungen beantworten",
+    short: "Findet Ihr Unternehmen bei Google, analysiert die Bewertungen und schreibt zu jeder eine Antwort.",
+    result: "Bewertungsanalyse + Antwortentwürfe",
+    inputLabel: "Leer lassen – dann holt Felix Ihre Google-Bewertungen selbst. Oder hier Bewertungen einfügen",
+    placeholder: "Leer lassen = Bewertungen von Google abrufen. Oder Bewertungen einfügen, z. B. aus Google Maps, Trustpilot oder ProvenExpert.",
+    optionalInput: true,
+    badge: "Neu",
+    sample:
+      "Katrin M. ★★★★★ — vor 2 Wochen\nSuper schnell geholfen! Am nächsten Tag war jemand da und alles wurde sauber hinterlassen. Absolut empfehlenswert.\n\nThomas W. ★★☆☆☆ — vor 1 Monat\nGute Arbeit, aber der Termin wurde zweimal ohne Vorwarnung verschoben. Ich hatte mir extra frei genommen.\n\nAnonym ★★★★☆ — vor 3 Monaten\nFairer Preis und freundlicher Monteur. Auf das Angebot musste ich allerdings eine Woche warten.\n\nM. Yıldız ★☆☆☆☆ — vor 1 Woche\nNach der Reparatur tropft es immer noch. Angerufen, aber niemand ruft zurück.",
+    steps: [de.intake, de.company, { key: "reviews", label: "Bewertungen sammeln" }, { key: "analyze", label: "Bewertungen analysieren" }, { key: "execute", label: "Antworten schreiben" }, de.review, de.finalize],
+  },
+  {
+    key: "inquiry",
+    label: "Kundenanfrage beantworten",
+    short: "Liest die Anfrage, sucht die Antwort auf Ihrer Website und schreibt eine Antwort in Ihrem Ton.",
+    result: "Eine versandfertige Antwort",
+    inputLabel: "Fügen Sie eine (anonymisierte) Kundenanfrage oder E-Mail ein",
+    placeholder: "z. B. „Guten Tag, was kostet bei Ihnen … und ginge es schon nächste Woche?“",
+    sample:
+      "Guten Tag,\n\nich habe mir Ihre Website angesehen und würde gern wissen, was Sie für mich tun können. Mit welchen Kosten muss ich ungefähr rechnen und wie schnell könnten Sie anfangen? Sind Sie auch im Raum Köln tätig?\n\nVielen Dank vorab!\nMit freundlichen Grüßen\nS. Becker",
+    steps: [de.intake, de.company, { key: "analyze", label: "Anfrage analysieren" }, { key: "execute", label: "Antwort schreiben" }, de.review, de.finalize],
+  },
+  {
+    key: "quote",
+    label: "Angebot erstellen",
+    short: "Macht aus einer Anfrage ein Angebot mit Positionen, Preisen von Ihrer Website und MwSt.",
+    result: "Ein vollständiger Angebotsentwurf",
+    inputLabel: "Was möchte der Kunde? Anfrage einfügen oder kurz beschreiben",
+    placeholder: "z. B. „Kunde möchte 3 Arbeitsplätze eingerichtet, inklusive Installation und einem Jahr Wartung.“",
+    sample:
+      "Angebotsanfrage über das Kontaktformular:\n\nWir sind ein Büro mit 12 Mitarbeitenden und suchen für unsere neuen Räume einen Partner, der alles übernimmt. Bitte ein Angebot für Ihre Standardleistung für 12 Personen, einmalige Einrichtungskosten und einen Jahresvertrag für Wartung/Support. Start möglichst zum 1. Februar.\n\nViele Grüße\nM. Schneider – Office Management",
+    steps: [de.intake, de.company, { key: "analyze", label: "Anfrage analysieren" }, { key: "execute", label: "Angebot erstellen" }, de.review, de.finalize],
+  },
+  {
+    key: "document",
+    label: "Dokument verarbeiten",
+    short: "Liest Rechnung, Bestellung, Vertrag oder Brief und zieht alle Daten und To-dos heraus.",
+    result: "Strukturierte Daten + To-dos",
+    inputLabel: "Dokument hochladen (PDF, Word, Excel, E-Mail oder Foto) – oder Text einfügen",
+    placeholder: "Text einer Rechnung, Bestellung, eines Vertrags… hier einfügen",
+    sample:
+      "RECHNUNG\nNordstern Großhandel GmbH · Industriestraße 14 · 50667 Köln · HRB 00000\n\nRechnungsnummer: NS-2026-0418\nRechnungsdatum: 12.11.2026\nFällig am: 26.11.2026\nKundennummer: K-1042\n\nAn: Beispiel GmbH, z. Hd. Buchhaltung\n\nBeschreibung | Menge | Preis | Gesamt\nVersandkartons 40x30x20 | 500 | 0,62 € | 310,00 €\nPacktape transparent 50 mm | 48 | 1,85 € | 88,80 €\nPalettenstretchfolie | 6 | 14,50 € | 87,00 €\nLieferkosten | 1 | 35,00 € | 35,00 €\n\nZwischensumme 520,80 €\nMwSt. 19 % 98,95 €\nGesamt 619,75 €\n\nZahlbar innerhalb von 14 Tagen auf DE00 0000 0000 0000 0000 00 unter Angabe der Rechnungsnummer.",
+    steps: [de.intake, de.company, { key: "analyze", label: "Daten aus dem Dokument extrahieren" }, { key: "execute", label: "Verarbeitungsbericht erstellen" }, de.review, de.finalize],
+  },
+  {
+    key: "research",
+    label: "Firmen- & Wettbewerbsanalyse",
+    short: "Analysiert Ihr Unternehmen und Ihre Wettbewerber online und zeigt Chancen auf.",
+    result: "Ein kurzer Analysebericht",
+    inputLabel: "Was interessiert Sie besonders? (optional)",
+    optionalInput: true,
+    placeholder: "z. B. „Wie heben wir uns von anderen Anbietern in der Region ab?“",
+    sample: "Wie positionieren wir uns gegenüber Wettbewerbern in der Region, und wo lassen wir Chancen liegen?",
+    steps: [de.intake, de.company, { key: "competitors", label: "Wettbewerber suchen" }, { key: "analyze", label: "Fragestellungen festlegen" }, { key: "execute", label: "Bericht schreiben" }, de.review, de.finalize],
+  },
+];
+
+export const tasksFor = (lang: Lang) => (lang === "de" ? TASKS_DE : TASKS);
+export const taskByKey = (k: TaskKey, lang: Lang = "nl") => tasksFor(lang).find((t) => t.key === k)!;
+export const docStep = (lang: Lang) => (lang === "de" ? de.document : common.document);
 
 export const ACCEPT = ".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.eml,.png,.jpg,.jpeg";
 

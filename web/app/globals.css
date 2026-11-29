@@ -984,3 +984,112 @@ a.kpi:hover { box-shadow: 0 18px 40px -16px rgba(15, 17, 21, .22); }
   .lead-dl { grid-template-columns: 1fr; }
   .bars { gap: 1px; }
 }
+
+/* ======================================================
+   Skin: felix — German site; black, red & gold, clean and confident
+   ====================================================== */
+[data-skin="felix"] {
+  --orange: #dd1f26; --orange-2: #f6b800;
+  --grad: linear-gradient(135deg, #111 0%, #2a2a2e 100%);
+  --ink: #111111; --text: #2b2b30; --muted: #5d5d66;
+  --border: #e7e6e2; --bg: #ffffff; --soft: #f6f5f2;
+  --radius: 16px;
+  --shadow: 0 14px 34px -20px rgba(17, 17, 17, .28), 0 2px 6px rgba(17, 17, 17, .04);
+  --red: #dd1f26; --gold: #f6b800;
+}
+[data-skin="felix"] body { font-family: var(--font-felix), var(--font-sans), system-ui, sans-serif; }
+[data-skin="felix"] h1, [data-skin="felix"] h2, [data-skin="felix"] h3 { font-family: var(--font-felix), sans-serif; letter-spacing: -0.035em; }
+[data-skin="felix"] .accent-text { background: none; color: var(--red); -webkit-text-fill-color: currentColor; }
+[data-skin="felix"] .logo-rest { background: none; color: var(--red); -webkit-text-fill-color: currentColor; }
+[data-skin="felix"] .btn { border-radius: 12px; }
+[data-skin="felix"] .btn-primary { background: #111; color: #fff; box-shadow: 0 10px 22px -12px rgba(17, 17, 17, .7); }
+[data-skin="felix"] .btn-primary:hover:not(:disabled) { background: var(--red); box-shadow: 0 12px 26px -12px rgba(221, 31, 38, .7); }
+[data-skin="felix"] .btn-outline { border-color: #111; color: #111; }
+[data-skin="felix"] .eyebrow { background: #111; color: var(--gold); letter-spacing: .06em; }
+[data-skin="felix"] .check-badge { background: var(--gold); color: #111; }
+[data-skin="felix"] .section-soft { background: var(--soft); border-color: var(--border); }
+[data-skin="felix"] .topic-icon, [data-skin="felix"] .task-icon { background: #111; color: var(--gold); }
+[data-skin="felix"] .task-tile.on { border-color: #111; background: #fffbea; box-shadow: 0 0 0 3px rgba(246, 184, 0, .35); }
+[data-skin="felix"] .task-tile.on .task-icon { background: var(--red); color: #fff; }
+[data-skin="felix"] .task-badge { background: var(--red); }
+[data-skin="felix"] .step-num { background: #111; color: var(--gold); }
+[data-skin="felix"] .input-icon input:focus, [data-skin="felix"] .step-body textarea:focus,
+[data-skin="felix"] .contact-form input:focus, [data-skin="felix"] .contact-form textarea:focus {
+  border-color: #111; box-shadow: 0 0 0 3px rgba(246, 184, 0, .35);
+}
+[data-skin="felix"] .dropzone.drag, [data-skin="felix"] .dropzone:hover { border-color: #111; background: #fffbea; color: #111; }
+[data-skin="felix"] .cap-example { background: #fff3c4; color: #5c4500; }
+[data-skin="felix"] .how b { border-color: var(--red); color: var(--red); }
+[data-skin="felix"] .plan.featured { border-color: #111; box-shadow: 0 24px 50px -24px rgba(17, 17, 17, .45); }
+[data-skin="felix"] .plan-badge { background: var(--red); }
+[data-skin="felix"] .roi-out { background: #111; }
+[data-skin="felix"] .roi-big em { color: var(--gold); }
+[data-skin="felix"] .roi-net.pos dd { color: var(--gold); }
+[data-skin="felix"] .roi-label b { color: var(--red); }
+[data-skin="felix"] .roi input[type="range"] { background: linear-gradient(90deg, #111 0, #111 var(--pct), #e7e6e2 var(--pct)); }
+[data-skin="felix"] .roi input[type="range"]::-webkit-slider-thumb { border-color: var(--red); box-shadow: 0 4px 10px -2px rgba(221, 31, 38, .5); }
+[data-skin="felix"] .hire-card { background: linear-gradient(180deg, #fffbea, #fff); border-color: #f3e2a6; }
+[data-skin="felix"] .result-kind { background: #fff3c4; color: #5c4500; }
+[data-skin="felix"] .md blockquote { border-left-color: var(--gold); }
+[data-skin="felix"] .console { background: #111; border-color: #111; }
+[data-skin="felix"] .console-bar { background: #1c1c1f; color: var(--gold); }
+[data-skin="felix"] .console-bar i:nth-child(1) { background: #3a3a3f; }
+[data-skin="felix"] .console-bar i:nth-child(2) { background: var(--red); }
+[data-skin="felix"] .console-bar i:nth-child(3) { background: var(--gold); }
+[data-skin="felix"] .ln-fact { color: var(--gold); }
+[data-skin="felix"] .ln-source { color: #f6a4a7; }
+[data-skin="felix"] .ln-ok { color: #9be7a7; }
+[data-skin="felix"] .cursor { background: var(--gold); }
+[data-skin="felix"] .progress span { background: linear-gradient(90deg, #111 0 33%, var(--red) 33% 66%, var(--gold) 66%); }
+[data-skin="felix"] .side-steps li.active .st-dot { border-color: var(--red); border-top-color: transparent; }
+[data-skin="felix"] .side-steps li.done .st-dot { background: #111; border-color: #111; }
+[data-skin="felix"] .sanne-face { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #111; }
+[data-skin="felix"] .sanne-face.running { animation: felixRing 1.6s ease-in-out infinite; }
+@keyframes felixRing { 50% { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--red), 0 0 0 9px rgba(246, 184, 0, .45); } }
+[data-skin="felix"] .final-cta { position: relative; overflow: hidden; background: #111; box-shadow: 0 30px 60px -30px rgba(17, 17, 17, .6); }
+[data-skin="felix"] .final-cta::after {
+  content: ""; position: absolute; right: -40px; top: -30px; width: 260px; height: 160%; transform: skewX(-28deg);
+  background: linear-gradient(90deg, transparent 0 20%, var(--red) 20% 52%, transparent 52% 60%, var(--gold) 60% 92%, transparent 92%);
+  opacity: .9; pointer-events: none;
+}
+[data-skin="felix"] .final-cta > * { position: relative; z-index: 1; }
+[data-skin="felix"] .final-cta p { color: #d9d9dc; }
+[data-skin="felix"] .btn-light { background: var(--gold); color: #111; }
+[data-skin="felix"] .site-footer { background: var(--soft); }
+.logo-stripes { flex: none; }
+
+/* hero */
+.felix-hero { position: relative; overflow: hidden; background: #fff; border-bottom: 1px solid var(--border); }
+.felix-grid { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 40px; padding-top: 40px; }
+.felix-copy { padding-bottom: 50px; }
+.felix-eyebrow { display: inline-flex; align-items: center; gap: 5px; font-weight: 800; font-size: 14px; letter-spacing: .08em; text-transform: uppercase; color: #111; }
+.felix-eyebrow i { width: 9px; height: 18px; transform: skewX(-24deg); border-radius: 2px; background: #111; }
+.felix-eyebrow i:nth-child(2) { background: var(--red); }
+.felix-eyebrow i:nth-child(3) { background: var(--gold); margin-right: 8px; }
+.felix-copy h1 { margin-top: 16px; font-size: clamp(76px, 10vw, 140px); line-height: .9; font-weight: 800; letter-spacing: -0.06em; color: #111; }
+.felix-dot { color: var(--red); }
+.felix-copy h1 small { display: block; margin-top: 14px; font-size: clamp(26px, 2.6vw, 38px); letter-spacing: -0.03em; font-weight: 700; }
+.felix-lead { margin: 22px 0 0; font-size: 18.5px; color: #3a3a40; max-width: 540px; }
+.felix-points { list-style: none; padding: 0; margin: 24px 0 0; display: grid; gap: 11px; }
+.felix-points li { display: flex; align-items: center; gap: 12px; font-size: 17.5px; font-weight: 700; color: #111; }
+.felix-points svg { flex: none; width: 26px; height: 26px; padding: 5px; border-radius: 7px; background: var(--gold); color: #111; }
+.felix-hero .hero-ctas { margin-top: 30px; }
+.felix-visual { position: relative; align-self: end; }
+.felix-visual img { display: block; width: 100%; height: auto; }
+.felix-badge {
+  position: absolute; left: 4%; bottom: 14%; display: flex; align-items: center; gap: 10px;
+  background: var(--gold, #f6b800); color: #111; padding: 12px 16px; border-radius: 14px; box-shadow: 0 18px 40px -16px rgba(0, 0, 0, .5);
+}
+.felix-badge strong { font-size: 26px; color: #111; letter-spacing: -0.03em; }
+.felix-badge span { font-size: 13px; line-height: 1.25; font-weight: 700; color: #111; }
+@media (max-width: 960px) {
+  .felix-grid { grid-template-columns: 1fr; gap: 0; padding-top: 0; }
+  .felix-visual { order: -1; margin: 0 -22px; max-height: 420px; overflow: hidden; }
+  .felix-visual img { object-fit: cover; object-position: 50% 15%; max-height: 420px; }
+  .felix-copy { padding-top: 24px; }
+}
+@media (max-width: 640px) {
+  .felix-visual, .felix-visual img { max-height: 340px; }
+  .felix-points li { font-size: 16px; }
+  .felix-badge { bottom: 10px; left: 12px; padding: 9px 12px; }
+}

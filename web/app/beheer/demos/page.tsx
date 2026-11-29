@@ -44,6 +44,7 @@ export default async function Demos({ searchParams }: { searchParams: Promise<SP
             <option value="sanne">sanne</option>
             <option value="henk">henk</option>
             <option value="noor">noor</option>
+            <option value="felix">felix (DE)</option>
           </select>
         </label>
         <label>

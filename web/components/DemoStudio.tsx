@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AGENT, startRun, type Roi, type RunEvent, type RunResult, type TaskKey } from "@/lib/agent";
-import { ACCEPT, COMMON_STEPS, TASKS, taskByKey } from "@/lib/tasks";
+import { fmt, type Dict } from "@/lib/i18n";
+import { ACCEPT, docStep, taskByKey, tasksFor } from "@/lib/tasks";
 import Avatar, { PERSONAS } from "./Avatar";
 import LeadForm from "./LeadForm";
-import { useSkin } from "./SkinProvider";
+import { useLang, useSkin, useT } from "./SkinProvider";
 import Markdown from "./Markdown";
 import RoiCalculator, { type RoiValues } from "./RoiCalculator";
 import {
@@ -33,13 +34,6 @@ const TASK_ICONS: Record<TaskKey, (p: { size?: number }) => React.ReactElement> 
   research: Radar,
 };
 
-const KIND_LABEL: Record<RunResult["kind"], string> = {
-  email: "E-mail",
-  quote: "Offerte",
-  extraction: "Gegevens",
-  report: "Rapport",
-  reviews: "Reviews",
-};
 
 type Phase = "form" | "running" | "done" | "error";
 
@@ -56,10 +50,13 @@ const host = (url: string) => {
   }
 };
 
-const CONSOLE_TITLE = { sanne: "Sanne · live", henk: "Chat", noor: "Werkbon" } as const;
+const CONSOLE_TITLE = { sanne: "Sanne · live", henk: "Chat", noor: "Werkbon", felix: "Felix · live" } as const;
+const FACE: Partial<Record<string, string>> = { sanne: "/sanne/sanne-face.webp", felix: "/felix/felix-face.webp" };
 
 export default function DemoStudio() {
   const skin = useSkin();
+  const lang = useLang();
+  const t = useT();
   const [website, setWebsite] = useState("");
   const [task, setTask] = useState<TaskKey>("reviews");
   const [text, setText] = useState("");
@@ -85,10 +82,10 @@ export default function DemoStudio() {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const resultRef = useRef<HTMLDivElement | null>(null);
 
-  const meta = taskByKey(task);
+  const meta = taskByKey(task, lang);
   const persona = PERSONAS[task];
   /** Name of the colleague doing the work, for skins that have one. */
-  const worker = skin === "henk" ? persona.name : skin === "sanne" ? "Sanne" : null;
+  const worker = skin === "henk" ? persona.name : skin === "sanne" ? "Sanne" : skin === "felix" ? "Felix" : null;
 
   useEffect(() => () => esRef.current?.close(), []);
 
@@ -137,21 +134,21 @@ export default function DemoStudio() {
     es.onerror = () => {
       // EventSource reconnects by itself (resuming via Last-Event-ID); only give up when it closed for good.
       if (!finished && es.readyState === EventSource.CLOSED) {
-        setRunError("De verbinding met de digitale medewerker viel weg. Probeer het opnieuw.");
+        setRunError(t.d_err_conn);
         setPhase("error");
       }
     };
-  }, []);
+  }, [t]);
 
   async function onStart(e: React.FormEvent) {
     e.preventDefault();
     setFormError("");
-    if (!website.trim()) return setFormError("Vul eerst het adres van je website in.");
+    if (!website.trim()) return setFormError(t.d_err_site);
     if (!meta.optionalInput && !text.trim() && !file)
-      return setFormError("Plak een bericht, beschrijf de taak of upload een document.");
+      return setFormError(t.d_err_input);
     setSubmitting(true);
     try {
-      const run = await startRun({ website, task, text, file, skin });
+      const run = await startRun({ website, task, text, file, skin, lang });
       setEvents([]);
       setResult(null);
       setRoi(null);
@@ -184,7 +181,7 @@ export default function DemoStudio() {
 
   function pickFile(f: File | null | undefined) {
     if (!f) return;
-    if (f.size > 8 * 1024 * 1024) return setFormError("Het bestand is groter dan 8 MB.");
+    if (f.size > 8 * 1024 * 1024) return setFormError(t.d_err_size);
     setFormError("");
     setFile(f);
   }
@@ -192,7 +189,7 @@ export default function DemoStudio() {
   // ---------- derived view state
   const steps = useMemo(() => {
     const planned = [...meta.steps];
-    if (file || events.some((e) => e.step === "document")) planned.splice(1, 0, COMMON_STEPS.document);
+    if (file || events.some((e) => e.step === "document")) planned.splice(1, 0, docStep(lang));
     const started = new Map<string, string>();
     const done = new Map<string, string>();
     for (const e of events) {
@@ -208,7 +205,7 @@ export default function DemoStudio() {
       summary: done.get(s.key),
       status: done.has(s.key) ? "done" : started.has(s.key) ? "active" : "todo",
     }));
-  }, [events, meta, file]);
+  }, [events, meta, file, lang]);
 
   const sources = events.filter((e) => e.kind === "source");
   const lastT = events.length ? events[events.length - 1].t : 0;
@@ -256,7 +253,7 @@ export default function DemoStudio() {
             <span className="step-num">1</span>
             <div className="step-body">
               <label className="step-title" htmlFor="sk-website">
-                Wat is de website van je bedrijf?
+                {t.d_website_q}
               </label>
               <div className="input-icon">
                 <Globe />
@@ -264,48 +261,48 @@ export default function DemoStudio() {
                   id="sk-website"
                   value={website}
                   onChange={(e) => setWebsite(e.target.value)}
-                  placeholder="jouwbedrijf.nl"
+                  placeholder={t.d_website_ph}
                   inputMode="url"
                   autoComplete="url"
                   spellCheck={false}
                 />
               </div>
-              <p className="hint">De digitale medewerker leest je website zoals een nieuwe collega dat zou doen.</p>
+              <p className="hint">{t.d_website_hint}</p>
             </div>
           </div>
 
           <div className="studio-step">
             <span className="step-num">2</span>
             <div className="step-body">
-              <span className="step-title">Welke taak mag hij doen?</span>
-              <div className="task-grid" role="radiogroup" aria-label="Taak">
-                {TASKS.map((t) => {
-                  const Icon = TASK_ICONS[t.key];
+              <span className="step-title">{t.d_task_q}</span>
+              <div className="task-grid" role="radiogroup" aria-label={t.d_task_aria}>
+                {tasksFor(lang).map((tk) => {
+                  const Icon = TASK_ICONS[tk.key];
                   return (
                     <button
                       type="button"
-                      key={t.key}
+                      key={tk.key}
                       role="radio"
-                      aria-checked={task === t.key}
-                      className={`task-tile ${task === t.key ? "on" : ""}`}
-                      onClick={() => setTask(t.key)}
+                      aria-checked={task === tk.key}
+                      className={`task-tile ${task === tk.key ? "on" : ""}`}
+                      onClick={() => setTask(tk.key)}
                     >
                       {skin === "henk" ? (
-                        <Avatar p={PERSONAS[t.key]} size={52} className="task-avatar" />
+                        <Avatar p={PERSONAS[tk.key]} size={52} className="task-avatar" />
                       ) : (
                         <span className="task-icon">
                           <Icon size={24} />
                         </span>
                       )}
-                      {t.badge && <span className="task-badge">{t.badge}</span>}
+                      {tk.badge && <span className="task-badge">{tk.badge}</span>}
                       <span className="task-text">
                         {skin === "henk" && (
                           <small className="task-who">
-                            {PERSONAS[t.key].name} · {PERSONAS[t.key].role}
+                            {PERSONAS[tk.key].name} · {PERSONAS[tk.key].role}
                           </small>
                         )}
-                        <strong>{t.label}</strong>
-                        <span>{t.short}</span>
+                        <strong>{tk.label}</strong>
+                        <span>{tk.short}</span>
                       </span>
                     </button>
                   );
@@ -322,7 +319,7 @@ export default function DemoStudio() {
                   {meta.inputLabel}
                 </label>
                 <button type="button" className="link-btn" onClick={() => setText(meta.sample)}>
-                  Voorbeeld invullen
+                  {t.d_sample}
                 </button>
               </div>
               <textarea
@@ -359,19 +356,18 @@ export default function DemoStudio() {
                           setFile(null);
                         }}
                       >
-                        verwijderen
+                        {t.d_remove}
                       </button>
                     </span>
                   ) : (
                     <span>
-                      <strong>Sleep een bestand hierheen</strong> of klik om te kiezen · pdf, Word, Excel, e-mail, foto
+                      <strong>{t.d_drop}</strong> {t.d_drop_rest}
                     </span>
                   )}
                 </label>
               )}
               <p className="privacy-note">
-                <Shield size={18} /> Gebruik bij voorkeur geanonimiseerde gegevens. Bestanden worden direct na het lezen
-                verwijderd; demo-inhoud na 14 dagen.
+                <Shield size={18} /> {t.d_privacy}
               </p>
             </div>
           </div>
@@ -380,15 +376,15 @@ export default function DemoStudio() {
             {formError && <p className="form-msg error">{formError}</p>}
             <button className="btn btn-primary btn-lg" disabled={submitting}>
               {submitting
-                ? "Starten…"
+                ? t.d_starting
                 : worker
-                  ? `Geef ${worker} deze taak`
+                  ? fmt(t.d_go_worker, { name: worker })
                   : skin === "noor"
-                    ? "Werkbon indienen"
-                    : "Laat de digitale medewerker aan de slag gaan"}{" "}
+                    ? t.d_go_noor
+                    : t.d_go}{" "}
               <ArrowRight />
             </button>
-            <span className="muted small">Gratis · geen account nodig · klaar in ± 1 minuut</span>
+            <span className="muted small">{t.d_free}</span>
           </div>
         </form>
       ) : (
@@ -397,26 +393,25 @@ export default function DemoStudio() {
             <div className="run-who">
               {skin === "henk" ? (
                 <Avatar p={persona} size={40} className="run-avatar" />
-              ) : skin === "sanne" ? (
+              ) : FACE[skin] ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src="/sanne/sanne-face.webp" alt="Sanne" width={40} height={40} className={`run-avatar sanne-face ${phase}`} />
+                <img src={FACE[skin]} alt={worker ?? ""} width={40} height={40} className={`run-avatar sanne-face ${phase}`} />
               ) : (
                 <span className={`live-dot ${phase}`} />
               )}
               <strong>
-                {worker ? `${worker} ` : ""}
                 {phase === "running"
                   ? worker
-                    ? "is aan het werk"
-                    : "Aan het werk"
+                    ? fmt(t.r_working_worker, { name: worker })
+                    : t.r_working
                   : phase === "done"
                     ? worker
-                      ? "is klaar"
-                      : "Klaar"
-                    : "Gestopt"}
+                      ? fmt(t.r_done_worker, { name: worker })
+                      : t.r_done
+                    : t.r_stopped}
               </strong>{" "}
               <span className="muted">
-                · {meta.label} voor {host(runSite)}
+                · {fmt(t.r_for, { task: meta.label, site: host(runSite) })}
               </span>
             </div>
             <div className="run-meta">
@@ -436,13 +431,13 @@ export default function DemoStudio() {
                 <i />
                 <i />
                 <span>
-                  {skin === "henk" ? `Chat met ${persona.name}` : CONSOLE_TITLE[skin]}
+                  {skin === "henk" ? fmt(t.r_chat_with, { name: persona.name }) : skin === "sanne" || skin === "felix" || skin === "noor" ? CONSOLE_TITLE[skin] : t.r_console}
                   {skin === "noor" && runId ? ` #${runId.slice(0, 6).toUpperCase()}` : ""}
                 </span>
               </div>
               <ol className="console-log" ref={logRef} aria-live="polite">
                 {events.map((e) =>
-                  skin === "henk" ? <ChatLine key={e.seq} e={e} name={persona.name} /> : <LogLine key={e.seq} e={e} />,
+                  skin === "henk" ? <ChatLine key={e.seq} e={e} name={persona.name} t={t} /> : <LogLine key={e.seq} e={e} t={t} />,
                 )}
                 {phase === "running" && (
                   <li className="ln ln-cursor">
@@ -455,7 +450,7 @@ export default function DemoStudio() {
 
             <aside className="run-side">
               <div className="card side-steps">
-                <h4>Stappenplan</h4>
+                <h4>{t.r_steps}</h4>
                 <ol>
                   {steps.map((s) => (
                     <li key={s.key} className={s.status}>
@@ -470,7 +465,7 @@ export default function DemoStudio() {
               </div>
               {sources.length > 0 && (
                 <div className="card side-sources">
-                  <h4>Bronnen gelezen</h4>
+                  <h4>{t.r_sources}</h4>
                   <ul>
                     {sources.map((s) => (
                       <li key={s.seq}>
@@ -488,9 +483,9 @@ export default function DemoStudio() {
 
           {phase === "error" && (
             <div className="card run-error">
-              <p>{runError || "Er ging iets mis."}</p>
+              <p>{runError || t.d_err_generic}</p>
               <button className="btn btn-outline" onClick={reset}>
-                <Refresh /> Opnieuw proberen
+                <Refresh /> {t.d_retry}
               </button>
             </div>
           )}
@@ -499,16 +494,16 @@ export default function DemoStudio() {
             <div className="result card" ref={resultRef}>
               <div className="result-head">
                 <div>
-                  <span className="result-kind">{KIND_LABEL[result.kind]}</span>
+                  <span className="result-kind">{t[`kind_${result.kind}` as keyof Dict]}</span>
                   <h3>{result.title}</h3>
-                  <p className="muted small">Concept — zo levert een digitale medewerker het aan jou ter goedkeuring.</p>
+                  <p className="muted small">{t.r_concept}</p>
                 </div>
                 <div className="result-actions">
                   <button className="btn btn-outline btn-sm" onClick={copyResult}>
-                    {copied ? <Check /> : <Copy />} {copied ? "Gekopieerd" : "Kopiëren"}
+                    {copied ? <Check /> : <Copy />} {copied ? t.r_copied : t.r_copy}
                   </button>
                   <button className="btn btn-outline btn-sm" onClick={downloadResult}>
-                    <Download /> Download
+                    <Download /> {t.r_download}
                   </button>
                 </div>
               </div>
@@ -522,11 +517,9 @@ export default function DemoStudio() {
             <>
               <div className="after-run">
                 <RoiCalculator
-                  title={roi ? `Wat levert “${roi.task_label.toLowerCase()}” je op?` : "Wat levert het je op?"}
+                  title={roi ? fmt(t.r_roi_title_task, { task: roi.task_label.toLowerCase() }) : t.r_roi_title}
                   subtitle={
-                    roi
-                      ? `Handmatig kost dit ± ${roi.manual_minutes} minuten — de digitale medewerker deed het in ${roi.agent_seconds} seconden. ${roi.explanation}`
-                      : undefined
+                    roi ? fmt(t.r_roi_sub, { min: roi.manual_minutes, sec: roi.agent_seconds, expl: roi.explanation }) : undefined
                   }
                   initial={roi ? { perMonth: roi.per_month, minutes: roi.manual_minutes, rate: roi.hourly_rate } : undefined}
                   onChange={setRoiValues}
@@ -534,19 +527,16 @@ export default function DemoStudio() {
                 />
                 <div className="card hire-card">
                   <h3>
-                    {worker ? `${worker} elke dag in je team?` : "Elke dag zo’n collega?"}{" "}
-                    <span className="accent-text">Vanaf € 500 per maand.</span>
+                    {worker ? fmt(t.r_hire_worker, { name: worker }) : t.r_hire}{" "}
+                    <span className="accent-text">{t.r_hire_price}</span>
                   </h3>
-                  <p>
-                    We koppelen hem aan je mailbox, agenda of administratie. Jij houdt de controle: niets gaat de deur
-                    uit zonder jouw akkoord.
-                  </p>
+                  <p>{t.r_hire_text}</p>
                   <LeadForm compact runId={runId} roi={leadRoi} website={runSite} defaultInterest="medewerker" source="demo" />
                 </div>
               </div>
               <div className="again">
                 <button className="btn btn-outline" onClick={reset}>
-                  <Refresh /> Nog een taak proberen
+                  <Refresh /> {t.r_again}
                 </button>
               </div>
             </>
@@ -557,7 +547,7 @@ export default function DemoStudio() {
   );
 }
 
-function LogLine({ e }: { e: RunEvent }) {
+function LogLine({ e, t }: { e: RunEvent; t: Dict }) {
   const t = <span className="ln-t">{mmss(e.t)}</span>;
   if (e.kind === "step" && e.data?.status === "start")
     return (
@@ -578,8 +568,8 @@ function LogLine({ e }: { e: RunEvent }) {
       <li className="ln ln-source">
         {t}
         <span>
-          ↗ Gelezen: {e.message}
-          {e.data?.words ? <small> · {String(e.data.words)} woorden</small> : null}
+          ↗ {fmt(t.l_read, { msg: e.message })}
+          {e.data?.words ? <small> · {String(e.data.words)} {t.l_words}</small> : null}
         </span>
       </li>
     );
@@ -594,7 +584,7 @@ function LogLine({ e }: { e: RunEvent }) {
   };
   const prefix: Record<string, string> = { fact: "•", warn: "!", queue: "…", error: "✕", result: "★", done: "■", roi: "€" };
   const msg =
-    e.kind === "result" ? `Resultaat opgeleverd: ${e.message}` : e.kind === "roi" ? "Besparing berekend" : e.kind === "done" ? "Taak afgerond" : e.message;
+    e.kind === "result" ? fmt(t.l_result, { msg: e.message }) : e.kind === "roi" ? t.l_roi : e.kind === "done" ? t.l_done : e.message;
   return (
     <li className={`ln ${cls[e.kind] ?? ""}`}>
       {t}
@@ -606,7 +596,7 @@ function LogLine({ e }: { e: RunEvent }) {
 }
 
 /** henk skin: the same events, told as a chat by the colleague doing the work. */
-function ChatLine({ e, name }: { e: RunEvent; name: string }) {
+function ChatLine({ e, name, t }: { e: RunEvent; name: string; t: Dict }) {
   if (e.kind === "step" && e.data?.status === "start")
     return (
       <li className="chat-divider">
@@ -617,13 +607,13 @@ function ChatLine({ e, name }: { e: RunEvent; name: string }) {
     e.kind === "step"
       ? `✓ ${e.message}`
       : e.kind === "source"
-        ? `Ik lees nu: ${e.message}`
+        ? fmt(t.c_reading, { msg: e.message })
         : e.kind === "result"
-          ? `Klaar! Hier is het: ${e.message}`
+          ? fmt(t.c_result, { msg: e.message })
           : e.kind === "roi"
-            ? "Ik heb ook uitgerekend wat dit je bespaart 👇"
+            ? t.c_roi
             : e.kind === "done"
-              ? `Taak afgerond — groetjes, ${name}`
+              ? fmt(t.c_done, { name })
               : e.message;
   const cls = { fact: "c-fact", warn: "c-warn", queue: "c-warn", error: "c-err", step: "c-ok", result: "c-ok", done: "c-ok", source: "c-src" } as Record<string, string>;
   return (

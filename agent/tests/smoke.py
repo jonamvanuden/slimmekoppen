@@ -171,7 +171,7 @@ G.document_to_text = fake_doc
 
 
 # ------------------------------------------------------------- graph-level tests
-async def run_graph(task: str, text: str = "", upload=None):
+async def run_graph(task: str, text: str = "", upload=None, lang: str = "nl"):
     from app.events import Channels
     from app.runner import Runner
     from app.store import MemoryStore
@@ -181,9 +181,9 @@ async def run_graph(task: str, text: str = "", upload=None):
     runner = Runner(store, channels, FakeLLM(), G.build_graph())
     rid = uuid.uuid4().hex
     await store.create_run({"id": rid, "task": task, "website": "https://devries.nl/"})
-    ch = channels.create(rid)
+    ch = channels.create(rid, lang)
     runner.start(rid, {"task": task, "website": "https://devries.nl/", "user_text": text,
-                       "doc_name": upload[0] if upload else ""}, upload)
+                       "doc_name": upload[0] if upload else "", "lang": lang}, upload)
     events = [e async for e in ch.subscribe()]
     return events, await store.get_run(rid)
 
@@ -200,6 +200,16 @@ async def graph_tests() -> None:
     assert sum(1 for e in ev if e["kind"] == "step" and e["step"] == "execute" and e["data"]["status"] == "start") == 2, "revision loop"
     assert run["roi"]["manual_minutes"] == 20 and run["roi"]["per_month"] == 150
     print("✓ quote  —", len(ev), "events, revised once, totals", res["data"]["totaal_incl"])
+
+    ev, run = await run_graph("quote", "Bitte ein Angebot für eine Wärmepumpe", lang="de")
+    msgs = [e["message"] for e in ev]
+    assert "Auftrag erhalten" in msgs and "Unternehmen analysieren" in msgs and "Fertig" in msgs, msgs[:8]
+    assert not any(m.startswith(("Opdracht", "Bedrijf onderzoeken", "Website openen")) for m in msgs), [m for m in msgs if "Opdracht" in m]
+    md = run["result"]["markdown"]
+    assert "MwSt. 19 %" in md and "Zwischensumme" in md and "Gesamt inkl. MwSt." in md, md
+    assert run["result"]["data"]["totaal_incl"] == round(4440 * 1.19, 2) and "5.283,60 €" in md
+    assert run["roi"]["task_label"] == "Angebot erstellen"
+    print("✓ quote in German — 19% MwSt, German labels and live log")
 
     ev, run = await run_graph("inquiry", "Hoi, wat kost onderhoud van mijn ketel? Groet, Sanne")
     assert ev[-1]["kind"] == "done" and "Onderwerp" in run["result"]["markdown"]

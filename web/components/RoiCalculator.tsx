@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { eur, fmt, LOCALE } from "@/lib/i18n";
 import { ArrowRight } from "./icons";
+import { useLang, useT } from "./SkinProvider";
 
 export const DIGITAL_EMPLOYEE_FROM = 500;
 
@@ -16,9 +18,8 @@ export type RoiValues = {
   net: number;
 };
 
-const fmtEur = (n: number) =>
-  new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n);
-const fmtNum = (n: number, d = 0) => new Intl.NumberFormat("nl-NL", { maximumFractionDigits: d }).format(n);
+let LOC = "nl-NL";
+const fmtNum = (n: number, d = 0) => new Intl.NumberFormat(LOC, { maximumFractionDigits: d }).format(n);
 
 function Slider(props: {
   label: string;
@@ -53,7 +54,7 @@ function Slider(props: {
 
 export default function RoiCalculator({
   initial,
-  title = "Wat levert het jou op?",
+  title,
   subtitle,
   onChange,
   showCta = true,
@@ -64,6 +65,10 @@ export default function RoiCalculator({
   onChange?: (v: RoiValues) => void;
   showCta?: boolean;
 }) {
+  const lang = useLang();
+  const t = useT();
+  LOC = LOCALE[lang];
+  const fmtEur = (n: number) => eur(n, lang);
   const [perMonth, setPerMonth] = useState(initial?.perMonth ?? 120);
   const [minutes, setMinutes] = useState(initial?.minutes ?? 15);
   const [rate, setRate] = useState(initial?.rate ?? 45);
@@ -88,49 +93,46 @@ export default function RoiCalculator({
   return (
     <div className="roi card">
       <div className="roi-inputs">
-        <h3>{title}</h3>
+        <h3>{title ?? t.roi_title}</h3>
         {subtitle && <p className="muted roi-sub">{subtitle}</p>}
-        <Slider label="Hoe vaak per maand?" value={perMonth} min={1} max={1000} suffix="keer" onChange={setPerMonth} />
-        <Slider label="Tijd per keer (handmatig)" value={minutes} min={1} max={240} suffix="min" onChange={setMinutes} />
-        <Slider label="Kosten medewerker per uur" value={rate} min={20} max={150} suffix="€" onChange={setRate} />
-        <Slider label="Deel dat de digitale medewerker overneemt" value={share} min={20} max={100} step={5} suffix="%" onChange={setShare} />
+        <Slider label={t.roi_per_month} value={perMonth} min={1} max={1000} suffix={t.roi_times} onChange={setPerMonth} />
+        <Slider label={t.roi_minutes} value={minutes} min={1} max={240} suffix={t.roi_min} onChange={setMinutes} />
+        <Slider label={t.roi_rate} value={rate} min={20} max={150} suffix="€" onChange={setRate} />
+        <Slider label={t.roi_share} value={share} min={20} max={100} step={5} suffix="%" onChange={setShare} />
       </div>
       <div className="roi-out">
         <div className="roi-big">
-          <span>Tijd terug per maand</span>
-          <strong>{fmtNum(v.hoursSaved, v.hoursSaved < 10 ? 1 : 0)} uur</strong>
-          <em>{fte >= 0.1 ? `≈ ${fmtNum(fte, 1)} fte` : "per maand"}</em>
+          <span>{t.roi_back}</span>
+          <strong>{fmt(t.roi_hours, { n: fmtNum(v.hoursSaved, v.hoursSaved < 10 ? 1 : 0) })}</strong>
+          <em>{fte >= 0.1 ? fmt(t.roi_fte, { n: fmtNum(fte, 1) }) : t.roi_pm}</em>
         </div>
         <dl className="roi-lines">
           <div>
-            <dt>Waarde van die tijd</dt>
+            <dt>{t.roi_value}</dt>
             <dd>{fmtEur(v.costSaved)}</dd>
           </div>
           <div>
-            <dt>Digitale medewerker</dt>
-            <dd>vanaf {fmtEur(DIGITAL_EMPLOYEE_FROM)}</dd>
+            <dt>{t.roi_employee}</dt>
+            <dd>{fmt(t.roi_from, { n: fmtEur(DIGITAL_EMPLOYEE_FROM) })}</dd>
           </div>
           <div className={`roi-net ${v.net >= 0 ? "pos" : "neg"}`}>
-            <dt>Netto per maand</dt>
+            <dt>{t.roi_net}</dt>
             <dd>{fmtEur(v.net)}</dd>
           </div>
           <div>
-            <dt>Per jaar</dt>
+            <dt>{t.roi_year}</dt>
             <dd>{fmtEur(v.net * 12)}</dd>
           </div>
         </dl>
         {v.net < 0 && (
-          <p className="roi-note">
-            Bij dit volume loont een vaste digitale medewerker nog niet. Vaak combineren we dan meerdere taken — of
-            is een eenmalige automatisering slimmer.
-          </p>
+          <p className="roi-note">{t.roi_note}</p>
         )}
         {showCta && (
           <Link
             href={`/contact?interesse=medewerker&uren=${Math.round(v.hoursSaved)}&netto=${Math.round(v.net)}&keer=${perMonth}&min=${minutes}&tarief=${rate}`}
             className="btn btn-primary roi-cta"
           >
-            Bespreek mijn besparing <ArrowRight />
+            {t.roi_cta} <ArrowRight />
           </Link>
         )}
       </div>

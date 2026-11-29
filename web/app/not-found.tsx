@@ -1,12 +1,14 @@
 import Link from "next/link";
+import { getT } from "@/lib/server-skin";
 
-export default function NotFound() {
+export default async function NotFound() {
+  const t = await getT();
   return (
     <div className="container page narrow">
-      <h1 className="page-title">Deze pagina bestaat niet</h1>
-      <p>Geen hoofdpijn: probeer de demo of ga terug naar de homepage.</p>
+      <h1 className="page-title">{t.nf_title}</h1>
+      <p>{t.nf_text}</p>
       <Link href="/" className="btn btn-primary">
-        Naar de homepage
+        {t.nf_home}
       </Link>
     </div>
   );
