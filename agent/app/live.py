@@ -49,13 +49,13 @@ class Live:
                 pass
 
 
-class BeatLLM:
-    """Same interface as LLM. While a call runs and the run's log is quiet for `every` seconds, says it's still busy."""
+class Heartbeat:
+    """async with Heartbeat(ch): … — while the block runs and the log is quiet for `every` s, say the step is still busy."""
 
-    def __init__(self, inner: Any, ch: Any, every: float = 7.0) -> None:
-        self.inner = inner
+    def __init__(self, ch: Any, every: float = 7.0) -> None:
         self.ch = ch
         self.every = every
+        self._task: asyncio.Task | None = None
 
     async def _beat(self, t0: float) -> None:
         while True:
@@ -72,12 +72,26 @@ class BeatLLM:
                 except Exception:  # noqa: BLE001
                     pass
 
+    async def __aenter__(self) -> "Heartbeat":
+        self._task = asyncio.create_task(self._beat(time.monotonic()))
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        if self._task:
+            self._task.cancel()
+
+
+class BeatLLM:
+    """Same interface as LLM. While a call runs and the run's log is quiet for `every` seconds, says it's still busy."""
+
+    def __init__(self, inner: Any, ch: Any, every: float = 7.0) -> None:
+        self.inner = inner
+        self.ch = ch
+        self.every = every
+
     async def _with_beat(self, coro: Awaitable[Any]) -> Any:
-        task = asyncio.create_task(self._beat(time.monotonic()))
-        try:
+        async with Heartbeat(self.ch, self.every):
             return await coro
-        finally:
-            task.cancel()
 
     async def chat(self, prompt: str, **kw: Any) -> str:
         return await self._with_beat(self.inner.chat(prompt, **kw))

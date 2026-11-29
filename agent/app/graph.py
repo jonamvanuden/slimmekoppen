@@ -30,7 +30,7 @@ from .tools.tenders import gather_opportunities
 from . import profiles as PROFILES
 from .jobs import JOBS, Ctx, site_review_job
 from .quality import assess as assess_quality
-from .live import Live
+from .live import Heartbeat, Live
 from .tools.search import find_competitors, web_search
 from .tools.web import Page, pages_digest, read_site
 
@@ -275,7 +275,8 @@ async def research_company(state: State, config: RunnableConfig) -> State:
         await ch.emit("log", msg)
 
     info: dict[str, Any] = {}
-    site_pages = await read_site(state["website"], settings.max_pages, on_page, on_status, info=info)
+    async with Heartbeat(ch):  # a slow site or the browser fallback can take a while
+        site_pages = await read_site(state["website"], settings.max_pages, on_page, on_status, info=info)
     config["configurable"].setdefault("pages", []).extend(site_pages)
     pages = site_pages or await _pages_from_search(state, ch)
     lang = state.get("lang") or "nl"

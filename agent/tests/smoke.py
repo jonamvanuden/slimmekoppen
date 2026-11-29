@@ -705,7 +705,7 @@ def read_site_test() -> None:
 
 def live_log_test() -> None:
     """The console keeps moving: streamed values become log lines, a quiet LLM call gets a heartbeat."""
-    from app.live import BeatLLM, Live
+    from app.live import BeatLLM, Heartbeat, Live
 
     async def go():
         lines: list[str] = []
@@ -738,6 +738,11 @@ def live_log_test() -> None:
         out = await BeatLLM(Slow(), ch, every=1.0).json("x")
         beats = [m for k, m, d in ch.events if k == "log" and d.get("beat")]
         assert out == {"ok": True} and beats and beats[0].startswith("Nog bezig: werkprocessen afleiden ("), ch.events
+
+        ch2 = Ch()
+        async with Heartbeat(ch2, every=1.0):  # non-LLM work (crawling) gets the same heartbeat
+            await asyncio.sleep(1.6)
+        assert any(d.get("beat") for k, m, d in ch2.events), ch2.events
 
         import httpx  # real streaming parse against a mocked DeepInfra (only with real httpx)
         if hasattr(httpx, "MockTransport"):
