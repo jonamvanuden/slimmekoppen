@@ -117,5 +117,5 @@ for n in "$DOMAIN" "www.$DOMAIN" "sanne.$DOMAIN" "henk.$DOMAIN" "noor.$DOMAIN"; 
   api=$(curl -sL -m 10 -o /dev/null -w '%{http_code}' --resolve "$n:80:127.0.0.1" --resolve "$n:443:127.0.0.1" "http://$n/agent/health" || true)
   dns=$(getent ahostsv4 "$n" | awk 'NR==1{print $1}')
   cert=$(echo | timeout 8 openssl s_client -servername "$n" -connect 127.0.0.1:443 2>/dev/null | openssl x509 -noout -ext subjectAltName 2>/dev/null | grep -o "DNS:$n" || true)
-  echo "   $n → ${got:-NO SKIN} · api $api · dns ${dns:-NONE} · https $([ -n "$cert" ] \&\& echo ok || echo MISSING)"
+  echo "   $n → ${got:-NO SKIN} · api $api · dns ${dns:-NONE} · https ${cert:+ok}"
 done
