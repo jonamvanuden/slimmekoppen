@@ -81,7 +81,7 @@ async def create_run(request: Request) -> JSONResponse:
             upload = (name, data)
     await form.close()
 
-    if task != "research" and not text and not upload:
+    if task not in ("research", "reviews") and not text and not upload:
         return err("Plak een bericht, beschrijf de taak of upload een document.")
 
     try:

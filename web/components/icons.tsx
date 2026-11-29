@@ -53,6 +53,12 @@ export const Radar = ({ size = 28, className }: P) => (
   </svg>
 );
 
+export const Star = ({ size = 28, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z" />
+  </svg>
+);
+
 export const Upload = ({ size = 22, className }: P) => (
   <svg {...base(size)} className={className}>
     <path d="M12 15V4M7 8.5 12 4l5 4.5M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15" />

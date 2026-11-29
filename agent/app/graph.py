@@ -23,10 +23,15 @@ from .config import settings
 from .events import RunChannel
 from .llm import LLM, LLMError, source
 from .tools.documents import document_to_text
+from .tools.reviews import find_place_reviews
 from .tools.search import find_competitors
 from .tools.web import Page, pages_digest, read_site
 
 VAT = 0.21
+
+
+class UserFacingError(RuntimeError):
+    """Stops the run with a message meant for the visitor."""
 log = logging.getLogger(__name__)
 
 
@@ -47,6 +52,8 @@ class State(TypedDict, total=False):
     roi: dict[str, Any]
     has_upload: bool
     revise: bool
+    reviews: list[dict[str, Any]]
+    place: dict[str, Any]
 
 
 # ------------------------------------------------------------------ helpers
@@ -67,6 +74,14 @@ def _input_block(state: State) -> str:
     if state.get("doc_text"):
         parts.append(source(f"document {state.get('doc_name', '')}", state["doc_text"], 12000))
     return "\n".join(parts) or "(geen extra invoer)"
+
+
+def _reviews_block(state: State) -> str:
+    lines = []
+    for i, r in enumerate(state.get("reviews") or [], 1):
+        stars = f"{r['rating']}★" if r.get("rating") else "?★"
+        lines.append(f"[{i}] {stars} — {r.get('author') or 'Anoniem'} ({r.get('when') or 'datum onbekend'}):\n{r.get('text') or '(geen tekst)'}")
+    return source("reviews", "\n\n".join(lines), 14000)
 
 
 def _profile_json(state: State) -> str:
@@ -204,15 +219,72 @@ async def research_competitors(state: State, config: RunnableConfig) -> State:
     return {"competitors": list(comps)}
 
 
+async def fetch_reviews(state: State, config: RunnableConfig) -> State:
+    ch, llm = _ctx(config)
+    await ch.step("reviews", "Reviews verzamelen")
+    pasted = "\n\n".join(x for x in (state.get("user_text"), state.get("doc_text")) if x).strip()
+    reviews: list[dict[str, Any]] = []
+    place: dict[str, Any] = {}
+
+    if len(pasted) > 80:
+        await ch.emit("log", "Geplakte reviews uit elkaar halen…")
+        try:
+            data = await llm.json(
+                "Haal alle afzonderlijke klantreviews uit de tekst hieronder. Neem de tekst letterlijk over.\n\n"
+                + source("geplakte reviews", pasted, 14000)
+                + '\n\nGeef JSON: {"reviews": [{"auteur": str | null, "sterren": number | null, "tekst": str, "wanneer": str | null}]}',
+                max_tokens=2500,
+                fast=True,
+            )
+        except LLMError as e:
+            raise UserFacingError(f"De geplakte reviews konden niet gelezen worden ({e}).") from e
+        for r in (data.get("reviews") or [])[:25]:
+            if not str(r.get("tekst") or "").strip():
+                continue
+            stars = int(_num(r.get("sterren"), 0)) or None
+            reviews.append({"author": r.get("auteur") or "Klant", "rating": stars if stars and 1 <= stars <= 5 else None,
+                            "text": str(r["tekst"]).strip(), "when": r.get("wanneer") or ""})
+        place = {"name": _company(state), "source": "geplakt"}
+    else:
+        p = state.get("profile") or {}
+        query = " ".join(x for x in (p.get("bedrijfsnaam") or _company(state), p.get("plaats") or "") if x)
+        await ch.emit("log", f"Zoeken op Google Maps: “{query}”")
+        found = await find_place_reviews(query, state["website"])
+        if found:
+            place = {"name": found.name, "address": found.address, "rating": found.rating, "total": found.total,
+                     "maps_url": found.maps_url, "source": "google"}
+            reviews = [{"author": r.author, "rating": r.rating, "text": r.text, "when": r.when} for r in found.reviews if r.text]
+            score = f"{found.rating:.1f}".replace(".", ",") if found.rating else "?"
+            await ch.emit("source", f"Google: {found.name} — {score} ★ ({found.total or 0} reviews)", url=found.maps_url or "")
+            if found.total and found.total > len(reviews):
+                await ch.emit("log", f"Google geeft via de openbare API de {len(reviews)} meest relevante reviews; "
+                              "met toegang tot jouw Bedrijfsprofiel leest Sanne ze allemaal.")
+
+    if not reviews:
+        raise UserFacingError(
+            "Ik kon geen reviews vinden. Plak een paar reviews (kopiëren uit Google Maps mag gewoon) in het tekstvak en probeer het opnieuw."
+        )
+    rated = [r["rating"] for r in reviews if r.get("rating")]
+    avg = sum(rated) / len(rated) if rated else None
+    await ch.emit("fact", f"{len(reviews)} reviews gelezen" + (f" · gemiddeld {avg:.1f} ★".replace(".", ",") if avg else ""))
+    low = sum(1 for x in rated if x <= 2)
+    if low:
+        await ch.emit("fact", f"{low} review(s) met 1-2 sterren — die pak ik als eerste op")
+    await ch.step_done("Reviews verzameld")
+    return {"reviews": reviews, "place": place}
+
+
 async def analyze(state: State, config: RunnableConfig) -> State:
     ch, llm = _ctx(config)
     task = state["task"]
     label = {"inquiry": "Klantvraag analyseren", "quote": "Aanvraag analyseren",
-             "document": "Gegevens uit document halen", "research": "Onderzoeksvragen bepalen"}[task]
+             "document": "Gegevens uit document halen", "research": "Onderzoeksvragen bepalen",
+             "reviews": "Reviews analyseren"}[task]
     await ch.step("analyze", label)
     try:
         analysis = await llm.json(
-            P.ANALYZE[task].format(bedrijf=_company(state), input=_input_block(state)),
+            P.ANALYZE[task].format(bedrijf=_company(state),
+                                   input=_reviews_block(state) if task == "reviews" else _input_block(state)),
             max_tokens=1800 if task == "document" else 900,
         )
     except LLMError as e:
@@ -228,6 +300,15 @@ async def analyze(state: State, config: RunnableConfig) -> State:
         for item in (analysis.get("gevraagd") or [])[:6]:
             qty = f"{item.get('aantal')} {item.get('eenheid') or ''} " if item.get("aantal") else ""
             await ch.emit("fact", f"Gevraagd: {qty}{item.get('omschrijving')}")
+    elif task == "reviews":
+        per = analysis.get("per_review") or []
+        pos = sum(1 for x in per if x.get("sentiment") == "positief")
+        neg = sum(1 for x in per if x.get("sentiment") == "negatief")
+        await ch.emit("fact", f"Sentiment: {pos} positief · {len(per) - pos - neg} neutraal · {neg} negatief")
+        for t in (analysis.get("sterke_punten") or [])[:2]:
+            await ch.emit("fact", f"Klanten waarderen: {t.get('thema')}")
+        for t in (analysis.get("verbeterpunten") or [])[:2]:
+            await ch.emit("fact", f"Verbeterpunt: {t.get('thema')}")
     elif task == "document":
         await ch.emit("fact", f"Documenttype: {analysis.get('documenttype', 'onbekend')}")
         n = sum(len(analysis.get(k) or []) for k in ("velden", "datums", "regels", "bedragen", "partijen"))
@@ -246,7 +327,8 @@ async def execute(state: State, config: RunnableConfig) -> State:
     task = state["task"]
     revising = state.get("revisions", 0) > 0
     label = {"inquiry": "Antwoord schrijven", "quote": "Offerte opstellen",
-             "document": "Verwerkingsrapport maken", "research": "Rapport schrijven"}[task]
+             "document": "Verwerkingsrapport maken", "research": "Rapport schrijven",
+             "reviews": "Antwoorden schrijven"}[task]
     await ch.step("execute", ("Verbeteren: " if revising else "") + label)
     p = state.get("profile") or {}
     fb = ""
@@ -272,6 +354,14 @@ async def execute(state: State, config: RunnableConfig) -> State:
         n_site = sum(r["prijsbron"] == "website" for r in draft["regels"])
         await ch.emit("fact", f"{len(draft['regels'])} offerteregels · {n_site} met prijs van de website")
         await ch.emit("fact", f"Totaal {eur(draft['totaal_incl'])} incl. btw (berekend, niet geschat)")
+    elif task == "reviews":
+        await ch.emit("log", f"Per review een persoonlijk antwoord schrijven in de stijl van {common['bedrijf']}…")
+        draft = await llm.json(
+            P.REVIEW_REPLIES.format(**{**common, "input": _reviews_block(state)}),
+            max_tokens=2200,
+            temperature=0.5,
+        )
+        await ch.emit("fact", f"{len(draft.get('antwoorden') or [])} conceptantwoorden klaar")
     elif task == "document":
         await ch.emit("log", "Gegevens ordenen in een overzicht en vervolgacties…")
         draft = {"analysis": state.get("analysis") or {}}
@@ -302,7 +392,8 @@ async def review(state: State, config: RunnableConfig) -> State:
         rv = await llm.json(
             P.REVIEW.format(
                 taak=P.TASK_LABELS[state["task"]], bedrijf=_company(state), profiel=_profile_json(state),
-                input=_input_block(state)[:6000], resultaat=rendered[:6000],
+                input=(_reviews_block(state) if state["task"] == "reviews" else _input_block(state))[:6000],
+                resultaat=rendered[:6000],
             ),
             max_tokens=600,
             fast=True,
@@ -341,7 +432,8 @@ async def finalize(state: State, config: RunnableConfig) -> State:
         )
     except LLMError:
         est = {}
-    defaults = {"inquiry": (15, 120), "quote": (45, 20), "document": (20, 80), "research": (240, 2)}[state["task"]]
+    defaults = {"inquiry": (15, 120), "quote": (45, 20), "document": (20, 80), "research": (240, 2),
+                "reviews": (8, 30)}[state["task"]]
     minutes = int(min(max(_num(est.get("handmatig_minuten"), defaults[0]), 3), 480))
     per_month = int(min(max(_num(est.get("aantal_per_maand"), defaults[1]), 1), 2000))
     roi = {
@@ -422,6 +514,9 @@ def render(state: State) -> dict[str, Any]:
             md += "\n\n---\n\n#### Aannames (intern)\n" + "\n".join(f"- {v}" for v in d["aannames"])
         return {"kind": "quote", "title": d.get("titel") or f"Offerte namens {company}", "markdown": md, "data": d}
 
+    if task == "reviews":
+        return render_reviews(state, company)
+
     if task == "document":
         a = d.get("analysis") or state.get("analysis") or {}
         out = [f"## {str(a.get('documenttype') or 'Document').capitalize()}: overzicht", "", a.get("samenvatting", "")]
@@ -452,13 +547,72 @@ def render(state: State) -> dict[str, Any]:
                 {"naam": c["naam"], "url": c["url"]} for c in state.get("competitors") or []]}}
 
 
+def _stars(n: Any) -> str:
+    k = int(n) if isinstance(n, (int, float)) and 1 <= n <= 5 else 0
+    return "★" * k + "☆" * (5 - k) if k else "–"
+
+
+def render_reviews(state: State, company: str) -> dict[str, Any]:
+    reviews = state.get("reviews") or []
+    a = state.get("analysis") or {}
+    place = state.get("place") or {}
+    replies = {int(_num(x.get("nr"), 0)): str(x.get("antwoord") or "").strip()
+               for x in (state.get("draft") or {}).get("antwoorden") or []}
+    per = {int(_num(x.get("nr"), 0)): x for x in a.get("per_review") or []}
+
+    rated = [r["rating"] for r in reviews if r.get("rating")]
+    avg = sum(rated) / len(rated) if rated else None
+    dist = {k: sum(1 for x in rated if x == k) for k in range(5, 0, -1)}
+    out = [f"## Reviews van {place.get('name') or company}", ""]
+    if place.get("source") == "google" and place.get("rating"):
+        out.append(f"**Google-score: {place['rating']:.1f} ★** uit {place.get('total') or '?'} reviews · "
+                   f"hieronder de {len(reviews)} meest relevante".replace(".", ",", 1))
+    elif avg:
+        out.append(f"**{len(reviews)} reviews · gemiddeld {avg:.1f} ★**".replace(".", ","))
+    out += ["", a.get("samenvatting", "")]
+    if rated:
+        out += ["", "| Sterren | Aantal |", "|---|---:|"] + [f"| {_stars(k)} | {v} |" for k, v in dist.items() if v]
+
+    def themes(title: str, rows: list[dict[str, Any]]) -> None:
+        if rows:
+            out.extend(["", f"#### {title}", "| Thema | Hoe vaak | Klant zegt |", "|---|---:|---|"])
+            out.extend(f"| {_cell(t.get('thema'))} | {_cell(t.get('aantal'))} | {_cell(t.get('citaat'))} |" for t in rows[:6])
+
+    themes("Waar klanten blij mee zijn", a.get("sterke_punten") or [])
+    themes("Waar het beter kan", a.get("verbeterpunten") or [])
+    if a.get("acties"):
+        out += ["", "#### Wat ik zou doen", *[f"- {x}" for x in a["acties"]]]
+
+    order = {"hoog": 0, "normaal": 1, "laag": 2}
+    idx = sorted(range(1, len(reviews) + 1),
+                 key=lambda i: (order.get((per.get(i) or {}).get("prioriteit", "normaal"), 1), reviews[i - 1].get("rating") or 3))
+    out += ["", "---", "", "## Conceptantwoorden", "*Klaar om te plaatsen — eerst de reviews die aandacht nodig hebben.*"]
+    copy = []
+    for i in idx:
+        r = reviews[i - 1]
+        prio = (per.get(i) or {}).get("prioriteit")
+        head = f"#### {_stars(r.get('rating'))}  {r.get('author') or 'Klant'}" + (f" · {r['when']}" if r.get("when") else "")
+        if prio == "hoog":
+            head += " · **reageer vandaag**"
+        quote = " ".join(r.get("text", "").split())
+        quote = quote if len(quote) <= 420 else quote[:417] + "…"
+        reply = replies.get(i, "(geen antwoord gegenereerd)")
+        out += ["", head, f"> {quote}", "", f"**Antwoord:** {reply}"]
+        copy.append(f"{r.get('author') or 'Klant'} ({_stars(r.get('rating'))}):\n{reply}")
+    if place.get("maps_url"):
+        out += ["", f"[Bekijk de reviews op Google Maps]({place['maps_url']})"]
+    return {"kind": "reviews", "title": f"Reviewanalyse en {len(replies)} antwoorden",
+            "markdown": "\n".join(out), "copy_text": "\n\n".join(copy),
+            "data": {"place": place, "analysis": a, "replies": replies}}
+
+
 # ------------------------------------------------------------------ wiring
 def route_after_intake(state: State) -> str:
     return "read_document" if state.get("has_upload") else "research_company"
 
 
 def route_after_company(state: State) -> str:
-    return "research_competitors" if state["task"] == "research" else "analyze"
+    return {"research": "research_competitors", "reviews": "fetch_reviews"}.get(state["task"], "analyze")
 
 
 def build_graph():
@@ -467,6 +621,7 @@ def build_graph():
     g.add_node("read_document", read_document)
     g.add_node("research_company", research_company)
     g.add_node("research_competitors", research_competitors)
+    g.add_node("fetch_reviews", fetch_reviews)
     g.add_node("analyze", analyze)
     g.add_node("execute", execute)
     g.add_node("review", review)
@@ -475,8 +630,9 @@ def build_graph():
     g.add_edge(START, "intake")
     g.add_conditional_edges("intake", route_after_intake, ["read_document", "research_company"])
     g.add_edge("read_document", "research_company")
-    g.add_conditional_edges("research_company", route_after_company, ["research_competitors", "analyze"])
+    g.add_conditional_edges("research_company", route_after_company, ["research_competitors", "fetch_reviews", "analyze"])
     g.add_edge("research_competitors", "analyze")
+    g.add_edge("fetch_reviews", "analyze")
     g.add_edge("analyze", "execute")
     g.add_edge("execute", "review")
     g.add_conditional_edges("review", after_review, ["execute", "finalize"])

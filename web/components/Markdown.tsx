@@ -61,6 +61,12 @@ export default function Markdown({ text }: { text: string }) {
       i++;
       continue;
     }
+    if (line.startsWith(">")) {
+      const quote: string[] = [];
+      while (i < lines.length && lines[i].startsWith(">")) quote.push(lines[i++].replace(/^>\s?/, ""));
+      blocks.push(<blockquote key={key}>{inline(quote.join(" "), key)}</blockquote>);
+      continue;
+    }
     if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) {
       blocks.push(<hr key={key} />);
       i++;
@@ -125,7 +131,8 @@ export default function Markdown({ text }: { text: string }) {
       !/^(#{1,4})\s/.test(lines[i]) &&
       !lines[i].trim().startsWith("|") &&
       !/^\s*([-*•]|\d+[.)])\s+/.test(lines[i]) &&
-      !/^\s*(-{3,}|\*{3,})\s*$/.test(lines[i])
+      !/^\s*(-{3,}|\*{3,})\s*$/.test(lines[i]) &&
+      !lines[i].startsWith(">")
     ) {
       para.push(lines[i++]);
     }

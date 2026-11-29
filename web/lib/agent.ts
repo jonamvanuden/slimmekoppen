@@ -2,7 +2,7 @@
 
 export const AGENT = "/agent";
 
-export type TaskKey = "inquiry" | "quote" | "document" | "research";
+export type TaskKey = "reviews" | "inquiry" | "quote" | "document" | "research";
 
 export type RunEvent = {
   seq: number;
@@ -14,7 +14,7 @@ export type RunEvent = {
 };
 
 export type RunResult = {
-  kind: "email" | "quote" | "extraction" | "report";
+  kind: "email" | "quote" | "extraction" | "report" | "reviews";
   title: string;
   markdown: string;
   copy_text?: string;

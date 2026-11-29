@@ -4,11 +4,12 @@ import HeroHenk from "@/components/HeroHenk";
 import HeroNoor from "@/components/HeroNoor";
 import HeroSanne from "@/components/HeroSanne";
 import RoiCalculator from "@/components/RoiCalculator";
-import { ArrowRight, Chat, Check, FileScan, Play, Quote, Radar, Shield } from "@/components/icons";
+import { ArrowRight, Chat, Check, FileScan, Play, Quote, Radar, Shield, Star } from "@/components/icons";
 import { HERO } from "@/lib/skin";
 import { getSkin } from "@/lib/server-skin";
 
 const topics = [
+  { label: "Reviews", Icon: Star },
   { label: "Klantvragen", Icon: Chat },
   { label: "Offertes", Icon: Quote },
   { label: "Documenten", Icon: FileScan },
@@ -16,6 +17,12 @@ const topics = [
 ];
 
 const capabilities = [
+  {
+    Icon: Star,
+    title: "Google-reviews beantwoorden",
+    text: "Leest je Google-reviews, ziet waar klanten blij en boos over zijn en schrijft per review een persoonlijk antwoord. Negatieve reviews eerst.",
+    example: "± 8 min → 20 sec per review",
+  },
   {
     Icon: Chat,
     title: "Klantvragen beantwoorden",

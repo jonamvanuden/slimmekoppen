@@ -5,6 +5,7 @@ TASK_LABELS = {
     "quote": "Offerte opstellen",
     "document": "Document verwerken",
     "research": "Bedrijfs- & concurrentieonderzoek",
+    "reviews": "Google-reviews beantwoorden",
 }
 
 PROFILE = """Hieronder staan pagina's van de website {website}. Stel een bedrijfsprofiel op dat een nieuwe medewerker
@@ -73,6 +74,19 @@ Geef JSON:
   "actiepunten": [str],               // wat moet het bedrijf hiermee doen, concreet
   "aandachtspunten": [str]            // risico's, afwijkingen, termijnen
 }}""",
+    "reviews": """Hieronder staan klantreviews van {bedrijf}. Analyseer ze als een ervaren klantenservicemanager.
+
+{input}
+
+Geef JSON:
+{{
+  "samenvatting": str,                // 2 zinnen: hoe kijken klanten naar dit bedrijf?
+  "sterke_punten": [{{"thema": str, "aantal": number, "citaat": str}}],     // waar klanten blij mee zijn; citaat max 12 woorden uit een review
+  "verbeterpunten": [{{"thema": str, "aantal": number, "citaat": str}}],    // klachten / irritaties
+  "per_review": [{{"nr": number, "sentiment": "positief" | "neutraal" | "negatief", "thema": str, "prioriteit": "hoog" | "normaal" | "laag"}}],
+  "acties": [str]                     // 2-4 concrete verbeteracties voor het bedrijf
+}}
+Prioriteit "hoog" = negatieve review met een concreet probleem dat snel een reactie verdient.""",
     "research": """De ondernemer wil een onderzoek naar het eigen bedrijf en de concurrentie.
 Eventuele vraag of focus van de ondernemer:
 
@@ -159,6 +173,27 @@ Schrijf in Markdown met precies deze koppen:
 (specifiek voor dit bedrijf, met per taak een geschatte tijdsbesparing per maand)
 
 Wees concreet en eerlijk; geen marketingtaal, geen verzonnen cijfers over concurrenten. Max. 550 woorden."""
+
+REVIEW_REPLIES = """Schrijf namens {bedrijf} een openbaar antwoord op elke review hieronder (ze komen onder de review op Google te staan).
+
+Bedrijfsprofiel:
+{profiel}
+
+Analyse:
+{analyse}
+
+{input}
+{feedback}
+Regels:
+- Aanspreekvorm "{aanspreekvorm}", toon: {toon}. Klink als een mens van het bedrijf, niet als een robot. Geen standaardzinnen die onder elke review hetzelfde zijn.
+- Noem de reviewer bij voornaam als die bekend is. Reageer op iets specifieks uit de review.
+- Positief: bedank oprecht en kort (2-3 zinnen), eventueel een uitnodiging om terug te komen.
+- Negatief: erken het probleem, bied excuses waar terecht, geef GEEN schuld aan de klant, deel geen privé-informatie,
+  beloof geen compensatie, en nodig uit om het offline op te lossen (bel/mail ons — gebruik contactgegevens uit het profiel als die er zijn).
+- Maximaal ca. 80 woorden per antwoord. Ondertekenen met "Team {bedrijf}" (of een voornaam als die op de website staat).
+
+Geef JSON:
+{{"antwoorden": [{{"nr": number, "antwoord": str}}]}}"""
 
 REVIEW = """Je bent de kwaliteitscontroleur. Controleer het resultaat van de taak "{taak}" voor {bedrijf}.
 

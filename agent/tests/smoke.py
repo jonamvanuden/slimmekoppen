@@ -105,6 +105,17 @@ class FakeLLM:
                     "verbeteropdracht": "Markeer de prijs als indicatief." if self.reviews == 1 else None}
         if "handmatig_minuten" in prompt:
             return {"handmatig_minuten": "20", "aantal_per_maand": 150, "uitleg": "Veel prijsvragen."}
+        if "afzonderlijke klantreviews" in prompt:
+            return {"reviews": [{"auteur": "Kees", "sterren": 1, "tekst": "Monteur kwam niet opdagen.", "wanneer": None},
+                                {"auteur": "Ans", "sterren": "5", "tekst": "Top service!", "wanneer": "1 week geleden"}]}
+        if "klantenservicemanager" in prompt:
+            return {"samenvatting": "Snel en vriendelijk, planning soms rommelig.",
+                    "sterke_punten": [{"thema": "Vriendelijk", "aantal": 2, "citaat": "Top service!"}],
+                    "verbeterpunten": [{"thema": "Planning", "aantal": 1, "citaat": "kwam niet opdagen"}],
+                    "per_review": [{"nr": 1, "sentiment": "negatief", "prioriteit": "hoog"}, {"nr": 2, "sentiment": "positief", "prioriteit": "laag"}],
+                    "acties": ["Bevestig afspraken per sms"]}
+        if "openbaar antwoord" in prompt:
+            return {"antwoorden": [{"nr": 1, "antwoord": "Sorry Kees, bel ons even."}, {"nr": "2", "antwoord": "Dank je Ans!"}]}
         if "Stel een offerte op" in prompt:
             return {"titel": "Offerte warmtepomp", "inleiding": "Bedankt!", "regels": [
                 {"omschrijving": "Hybride warmtepomp", "aantal": 1, "eenheid": "st", "prijs_per_eenheid": "4.250,00", "prijsbron": "indicatief"},
@@ -143,6 +154,17 @@ async def fake_doc(name, data):
     return "FACTUUR F-1\n| a | b |\n|---|---|\n| 1 | 2 |"
 
 
+async def fake_place(query, website):
+    from app.tools.reviews import PlaceReviews, Review
+    return PlaceReviews("De Vries", rating=4.4, total=87, maps_url="https://maps.google.com/?cid=1", reviews=[
+        Review("Kees", 1, "Monteur kwam niet opdagen."), Review("Ans", 5, "Top service!", "1 week geleden")])
+
+
+async def no_place(query, website):
+    return None
+
+
+G.find_place_reviews = fake_place
 G.read_site = fake_read_site
 G.find_competitors = fake_find
 G.document_to_text = fake_doc
@@ -188,6 +210,22 @@ async def graph_tests() -> None:
     assert any(e["step"] == "document" for e in ev)
     assert "Pomp / groot" in run["result"]["markdown"]  # pipe escaped in table cell
     print("✓ document")
+
+    ev, run = await run_graph("reviews")
+    assert ev[-1]["kind"] == "done", ev[-1]
+    md = run["result"]["markdown"]
+    assert "4,4 ★" in md and md.index("Kees") < md.index("Ans"), md  # urgent first
+    assert "Sorry Kees" in md and "Dank je Ans!" in md and "> Monteur kwam niet opdagen." in md
+    print("✓ reviews (google)")
+
+    G.find_place_reviews = no_place
+    ev, run = await run_graph("reviews", "Kees ★ Monteur kwam niet opdagen. Ans ★★★★★ Top service! Echt een aanrader voor iedereen in de buurt.")
+    assert ev[-1]["kind"] == "done" and "gemiddeld 3,0 ★" in run["result"]["markdown"], run["result"]["markdown"][:300]
+    print("✓ reviews (pasted)")
+    ev, run = await run_graph("reviews")
+    assert ev[-1]["kind"] == "error" and "Plak een paar reviews" in ev[-1]["message"], ev[-1]
+    print("✓ reviews (none found → friendly error)")
+    G.find_place_reviews = fake_place
 
     ev, run = await run_graph("research")
     assert ev[-1]["kind"] == "done" and any(e["step"] == "competitors" for e in ev)

@@ -8,6 +8,7 @@ export type TaskMeta = {
   placeholder: string;
   inputLabel: string;
   optionalInput?: boolean;
+  badge?: string;
   sample: string;
   steps: { key: string; label: string }[];
 };
@@ -22,6 +23,19 @@ const common = {
 
 /** All demo inputs below are fictional / anonymised. */
 export const TASKS: TaskMeta[] = [
+  {
+    key: "reviews",
+    label: "Google-reviews beantwoorden",
+    short: "Zoekt je bedrijf op Google, analyseert de reviews en schrijft per review een antwoord.",
+    result: "Reviewanalyse + conceptantwoorden",
+    inputLabel: "Laat leeg — dan haalt hij je Google-reviews zelf op. Of plak hier reviews",
+    placeholder: "Leeg laten = reviews van Google ophalen. Of plak reviews, bijv. uit Google Maps, Trustpilot of Facebook.",
+    optionalInput: true,
+    badge: "Nieuw",
+    sample:
+      "Marieke B. ★★★★★ — 2 weken geleden\nSuper geholpen! Binnen een dag langs geweest en alles netjes opgeruimd achtergelaten. Aanrader.\n\nPeter van D. ★★☆☆☆ — 1 maand geleden\nVakwerk, maar twee keer een afspraak verzet zonder bericht vooraf. Ik heb er een vrije dag voor opgenomen.\n\nAnoniem ★★★★☆ — 3 maanden geleden\nGoede prijs en vriendelijke monteur. De offerte duurde wel een week voordat ik hem kreeg.\n\nS. Yilmaz ★☆☆☆☆ — 1 week geleden\nNa de reparatie lekt het nog steeds. Gebeld maar niemand belt terug.",
+    steps: [common.intake, common.company, { key: "reviews", label: "Reviews verzamelen" }, { key: "analyze", label: "Reviews analyseren" }, { key: "execute", label: "Antwoorden schrijven" }, common.review, common.finalize],
+  },
   {
     key: "inquiry",
     label: "Klantvraag beantwoorden",

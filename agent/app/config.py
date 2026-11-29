@@ -29,6 +29,8 @@ class Settings:
 
     # Optional search provider for competitor research. Without a key DuckDuckGo HTML is used.
     brave_api_key: str = field(default_factory=lambda: os.environ.get("BRAVE_API_KEY", ""))
+    # Google Places API (New) key for the reviews task. Without it visitors can paste reviews.
+    google_places_api_key: str = field(default_factory=lambda: os.environ.get("GOOGLE_PLACES_API_KEY", ""))
 
     # Abuse protection for the public demo
     max_concurrent_runs: int = field(default_factory=lambda: _int("MAX_CONCURRENT_RUNS", 3))

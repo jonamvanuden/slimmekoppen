@@ -30,6 +30,9 @@ if [ ! -f agent/.env ]; then
   chmod 600 agent/.env
 fi
 
+# new settings added after the first install
+grep -q '^GOOGLE_PLACES_API_KEY=' agent/.env || printf '\n# Google reviews task (Places API New)\nGOOGLE_PLACES_API_KEY=\n' >> agent/.env
+
 # ------------------------------------------------------------------ Python deps (only when requirements change)
 cd agent
 [ -d .venv ] || python3 -m venv .venv
@@ -107,6 +110,7 @@ for svc in slimmekoppen-agent slimmekoppen-web; do
   if systemctl is-active --quiet "$svc"; then echo "✅ $svc running"; else journalctl -u "$svc" -n 40 --no-pager; exit 1; fi
 done
 curl -fsS http://127.0.0.1:8010/health && echo
+grep -q '^GOOGLE_PLACES_API_KEY=.\+' agent/.env || echo "ℹ️  GOOGLE_PLACES_API_KEY is empty — the reviews demo only works with pasted reviews until you add it"
 grep -q '^DEEPINFRA_API_KEY=.\+' agent/.env || echo "⚠️  DEEPINFRA_API_KEY is empty in $ROOT/agent/.env — the demo will fail until you add it (then: systemctl restart slimmekoppen-agent)"
 
 # ------------------------------------------------------------------ verify nginx routing per (sub)domain (works before DNS)

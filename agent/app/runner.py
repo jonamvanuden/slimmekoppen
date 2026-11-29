@@ -64,6 +64,9 @@ class Runner:
             except asyncio.TimeoutError:
                 await self._fail(run_id, ch, "Dit duurde langer dan verwacht. Probeer het nog eens of met een kortere tekst.")
             except Exception as e:  # noqa: BLE001
+                if type(e).__name__ == "UserFacingError":
+                    await self._fail(run_id, ch, str(e))
+                    return
                 log.exception("run %s failed", run_id)
                 await self._fail(run_id, ch, f"Er ging iets mis: {str(e)[:200]}")
 

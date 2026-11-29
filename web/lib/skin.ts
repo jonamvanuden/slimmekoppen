@@ -26,8 +26,8 @@ export const HERO: Record<Skin, { eyebrow: string; before: string; highlight: st
   henk: {
     eyebrow: "Je nieuwe collega’s",
     before: "Maak kennis met Henk,",
-    highlight: "Fatima, Daan en Lotte",
-    lead: "Vier digitale collega’s die klantvragen beantwoorden, offertes maken, papierwerk verwerken en de markt in de gaten houden. Geen AI-verhalen: geef ze een taak en kijk mee.",
+    highlight: "Fatima, Daan, Lotte en Noah",
+    lead: "Vijf digitale collega’s die klantvragen beantwoorden, offertes maken, papierwerk verwerken, de markt in de gaten houden en je Google-reviews beantwoorden. Geen AI-verhalen: geef ze een taak en kijk mee.",
     cta: "Geef Henk een taak",
   },
   noor: {

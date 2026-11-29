@@ -21,10 +21,12 @@ import {
   Radar,
   Refresh,
   Shield,
+  Star,
   Upload,
 } from "./icons";
 
 const TASK_ICONS: Record<TaskKey, (p: { size?: number }) => React.ReactElement> = {
+  reviews: Star,
   inquiry: Chat,
   quote: Quote,
   document: FileScan,
@@ -36,6 +38,7 @@ const KIND_LABEL: Record<RunResult["kind"], string> = {
   quote: "Offerte",
   extraction: "Gegevens",
   report: "Rapport",
+  reviews: "Reviews",
 };
 
 type Phase = "form" | "running" | "done" | "error";
@@ -58,7 +61,7 @@ const CONSOLE_TITLE = { sanne: "Sanne · live", henk: "Chat", noor: "Werkbon" } 
 export default function DemoStudio() {
   const skin = useSkin();
   const [website, setWebsite] = useState("");
-  const [task, setTask] = useState<TaskKey>("inquiry");
+  const [task, setTask] = useState<TaskKey>("reviews");
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -294,6 +297,7 @@ export default function DemoStudio() {
                           <Icon size={24} />
                         </span>
                       )}
+                      {t.badge && <span className="task-badge">{t.badge}</span>}
                       <span className="task-text">
                         {skin === "henk" && (
                           <small className="task-who">
@@ -328,7 +332,7 @@ export default function DemoStudio() {
                 onChange={(e) => setText(e.target.value)}
                 placeholder={meta.placeholder}
               />
-              {task !== "research" && (
+              {task !== "research" && task !== "reviews" && (
                 <label
                   className={`dropzone ${dragging ? "drag" : ""} ${file ? "has-file" : ""}`}
                   onDragOver={(e) => {

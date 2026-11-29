@@ -5,6 +5,7 @@ const POINTS = [
   "Neemt repeterend werk uit handen",
   "Verwerkt documenten en aanvragen",
   "Stelt offertes en antwoorden op",
+  "Beantwoordt je Google-reviews",
   "Bespaart tijd en kosten",
 ];
 

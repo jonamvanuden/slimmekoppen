@@ -14,6 +14,7 @@ export type Persona = {
 
 /** The henk-skin team: one digital colleague per task. Original illustrations. */
 export const PERSONAS: Record<TaskKey, Persona> = {
+  reviews: { name: "Noah", role: "Reviews & reputatie", bg: "#fff1c2", skin: "#d9a273", hair: "#3b2a20", shirt: "#0ea5e9", style: "short" },
   inquiry: { name: "Henk", role: "Klantenservice", bg: "#ffe2cc", skin: "#f2c6a0", hair: "#8d8d94", shirt: "#ff6a1f", style: "short", glasses: true, beard: true },
   quote: { name: "Fatima", role: "Offertes", bg: "#dbe7ff", skin: "#b9825a", hair: "#2f4b9c", shirt: "#ffffff", style: "scarf" },
   document: { name: "Daan", role: "Administratie", bg: "#d9f5e1", skin: "#7a4b2e", hair: "#1d1d22", shirt: "#16a34a", style: "curly" },

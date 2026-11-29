@@ -452,7 +452,7 @@ code { background: var(--soft); padding: 2px 6px; border-radius: 6px; }
 .roi-cta { justify-self: start; }
 
 /* Capabilities, how, plans, faq */
-.caps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+.caps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; }
 .cap { padding: 28px 26px; display: flex; flex-direction: column; gap: 12px; }
 .cap h3 { font-size: 21px; margin-top: 6px; }
 .cap p { margin: 0; font-size: 16px; color: #3a404c; flex: 1; }
@@ -573,6 +573,7 @@ code { background: var(--soft); padding: 2px 6px; border-radius: 6px; }
 .henk-member.m1 { animation-delay: -1.5s; transform: translateY(18px); }
 .henk-member.m2 { animation-delay: -3s; }
 .henk-member.m3 { animation-delay: -4.5s; transform: translateY(18px); }
+.henk-member.m4 { animation-delay: -2.2s; grid-column: 1 / -1; justify-self: center; width: calc(50% - 8px); }
 @keyframes floaty { 50% { translate: 0 -6px; } }
 .henk-bubble {
   position: absolute; top: 0; left: 8%; right: 20%; background: var(--ink); color: #fff; font-weight: 600; font-size: 15.5px;
@@ -841,3 +842,20 @@ code { background: var(--soft); padding: 2px 6px; border-radius: 6px; }
   .sanne-points li { font-size: 16.5px; }
   .sanne-check { width: 28px; height: 28px; }
 }
+
+/* reviews task */
+.task-tile { position: relative; }
+.task-badge {
+  position: absolute; top: -10px; right: 14px; font-size: 12px; font-weight: 800; letter-spacing: .03em;
+  padding: 3px 10px; border-radius: 999px; color: #fff; background: var(--grad); box-shadow: 0 4px 10px -4px rgba(0, 0, 0, .3);
+}
+[data-skin="noor"] .task-badge { border-radius: 0; background: var(--red); border: 2px solid #111; }
+.md blockquote {
+  margin: 8px 0 6px; padding: 10px 14px; border-left: 4px solid var(--orange); background: var(--soft);
+  border-radius: 0 10px 10px 0; color: var(--text); font-style: italic;
+}
+[data-skin="noor"] .md blockquote { border-radius: 0; border-left: 4px solid #111; }
+.kind-reviews .md h4 { margin-top: 26px; font-size: 16.5px; }
+.kind-reviews .md h4 strong { color: #c62828; }
+[data-skin="noor"] .kind-reviews .md h4 strong { color: var(--red); }
+@media (max-width: 640px) { .henk-member.m4 { width: 100%; } }
