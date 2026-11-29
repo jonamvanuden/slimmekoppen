@@ -108,3 +108,11 @@ for svc in slimmekoppen-agent slimmekoppen-web; do
 done
 curl -fsS http://127.0.0.1:8010/health && echo
 grep -q '^DEEPINFRA_API_KEY=.\+' agent/.env || echo "⚠️  DEEPINFRA_API_KEY is empty in $ROOT/agent/.env — the demo will fail until you add it (then: systemctl restart slimmekoppen-agent)"
+
+# ------------------------------------------------------------------ verify nginx routing per (sub)domain (works before DNS)
+echo "🔎 nginx: $(grep -m1 -o 'server_name[^;]*' /etc/nginx/sites-available/slimmekoppen)"
+for n in "$DOMAIN" "www.$DOMAIN" "sanne.$DOMAIN" "henk.$DOMAIN" "noor.$DOMAIN"; do
+  got=$(curl -s -m 10 -H "Host: $n" http://127.0.0.1/ | grep -o 'data-skin="[a-z]*"' | head -1 || true)
+  api=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Host: $n" http://127.0.0.1/agent/health || true)
+  echo "   $n → ${got:-NO SKIN (not routed to SlimmeKoppen?)} · /agent/health $api"
+done
