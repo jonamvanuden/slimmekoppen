@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import LeadForm, { INTERESTS } from "@/components/LeadForm";
+import LeadForm from "@/components/LeadForm";
 import { Calendar, Check } from "@/components/icons";
+import { INTERESTS } from "@/lib/interests";
 
 export const metadata: Metadata = {
   title: "Plan een gesprek",
@@ -10,13 +11,23 @@ export const metadata: Metadata = {
 const BOOKING_URL = process.env.NEXT_PUBLIC_BOOKING_URL || "";
 const EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || "hallo@slimmekoppenzonderkoppijn.nl";
 
-export default async function ContactPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ interesse?: string; run?: string }>;
-}) {
+type SP = { interesse?: string; run?: string; uren?: string; netto?: string; keer?: string; min?: string; tarief?: string };
+
+const int = (v?: string) => {
+  const n = Number.parseInt(v ?? "", 10);
+  return Number.isFinite(n) ? n : null;
+};
+
+export default async function ContactPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  const interest = INTERESTS.some((i) => i.value === sp.interesse) ? sp.interesse : "gesprek";
+  const interest = INTERESTS.some((i) => i.value === sp.interesse) ? (sp.interesse as string) : "gesprek";
+  const uren = int(sp.uren);
+  const netto = int(sp.netto);
+  const roi =
+    uren !== null
+      ? { hours_saved: uren, net_per_month: netto, per_month: int(sp.keer), minutes: int(sp.min), rate: int(sp.tarief), from: "calculator" }
+      : undefined;
+  const eur = (n: number) => new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n);
 
   return (
     <div className="container page">
@@ -30,6 +41,13 @@ export default async function ContactPage({
             In 30 minuten kijken we welke taak je de meeste tijd kost, wat een digitale medewerker daarvan kan
             overnemen en wat dat oplevert. Geen verkooppraatje, geen verplichtingen.
           </p>
+          {roi && (
+            <div className="card contact-roi">
+              <span>Jouw berekening</span>
+              <strong>{uren} uur per maand terug</strong>
+              {netto !== null && <em>{netto >= 0 ? `± ${eur(netto)} netto per maand` : "We kijken samen hoe het wél loont"}</em>}
+            </div>
+          )}
           <ul className="contact-points">
             <li>
               <Check /> Direct inzicht in je besparing
@@ -50,7 +68,7 @@ export default async function ContactPage({
             Liever mailen? <a href={`mailto:${EMAIL}`}>{EMAIL}</a>
           </p>
         </div>
-        <LeadForm defaultInterest={interest} runId={sp.run} source="contact" />
+        <LeadForm defaultInterest={interest} runId={sp.run} roi={roi} source="contact" />
       </div>
     </div>
   );

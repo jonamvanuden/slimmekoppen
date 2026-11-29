@@ -126,7 +126,10 @@ export default function RoiCalculator({
           </p>
         )}
         {showCta && (
-          <Link href="/contact?interesse=medewerker" className="btn btn-primary roi-cta">
+          <Link
+            href={`/contact?interesse=medewerker&uren=${Math.round(v.hoursSaved)}&netto=${Math.round(v.net)}&keer=${perMonth}&min=${minutes}&tarief=${rate}`}
+            className="btn btn-primary roi-cta"
+          >
             Bespreek mijn besparing <ArrowRight />
           </Link>
         )}

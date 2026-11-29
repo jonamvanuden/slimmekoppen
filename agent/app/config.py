@@ -42,6 +42,16 @@ class Settings:
 
     # Salt for hashing visitor IPs (we never store raw IPs)
     ip_salt: str = field(default_factory=lambda: os.environ.get("IP_SALT", "change-me"))
+    # New-lead notifications (both optional): e-mail via SMTP and/or a webhook (Slack, Discord, ntfy, Make, n8n…)
+    smtp_host: str = field(default_factory=lambda: os.environ.get("SMTP_HOST", ""))
+    smtp_port: int = field(default_factory=lambda: _int("SMTP_PORT", 587))
+    smtp_user: str = field(default_factory=lambda: os.environ.get("SMTP_USER", ""))
+    smtp_pass: str = field(default_factory=lambda: os.environ.get("SMTP_PASS", ""))
+    smtp_from: str = field(default_factory=lambda: os.environ.get("SMTP_FROM", ""))
+    lead_notify_to: str = field(default_factory=lambda: os.environ.get("LEAD_NOTIFY_TO", ""))
+    lead_webhook_url: str = field(default_factory=lambda: os.environ.get("LEAD_WEBHOOK_URL", ""))
+    site_url: str = field(default_factory=lambda: os.environ.get("SITE_URL", "https://slimmekoppenzonderkoppijn.nl"))
+
     # Shared secret that protects the lead list endpoint
     admin_token: str = field(default_factory=lambda: os.environ.get("ADMIN_TOKEN", ""))
     # Comma-separated origins allowed to call the API directly (Next proxies, so usually empty)

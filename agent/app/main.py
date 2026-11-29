@@ -22,6 +22,7 @@ from .config import settings
 from .events import Channels
 from .graph import build_graph
 from .llm import LLM
+from .notify import notify_lead
 from .prompts import TASK_LABELS
 from .runner import Runner
 from .safety import UnsafeUrl, assert_public_host, hash_ip, lead_limiter, normalize_website, run_limiter
@@ -155,12 +156,22 @@ async def create_lead(request: Request) -> JSONResponse:
     if not body.get("consent"):
         return err("Geef toestemming zodat we contact met je mogen opnemen.")
     roi = body.get("roi") if isinstance(body.get("roi"), dict) else None
-    lead_id = await request.app.state.store.add_lead({
+    lead = {
         "name": name, "email": email, "phone": s("phone", 40), "company": s("company", 160),
         "website": s("website", 200), "interest": s("interest", 60), "message": s("message", 4000),
-        "run_id": s("run_id", 40), "roi": roi, "source": s("source", 120),
-    })
+        "run_id": s("run_id", 40), "roi": roi, "source": s("source", 120), "preferred": s("preferred", 80),
+    }
+    store = request.app.state.store
+    lead_id = await store.add_lead(lead)
     log.info("lead %s: %s (%s)", lead_id, email, body.get("interest"))
+
+    async def _notify() -> None:
+        if await notify_lead(lead):
+            await store.mark_notified(lead_id)
+
+    t = asyncio.create_task(_notify())
+    request.app.state.bg.add(t)
+    t.add_done_callback(request.app.state.bg.discard)
     return JSONResponse({"ok": True, "id": lead_id}, status_code=201)
 
 
@@ -172,7 +183,10 @@ def _admin(request: Request) -> bool:
 async def list_leads(request: Request) -> JSONResponse:
     if not _admin(request):
         return err("Niet toegestaan", 401)
-    return JSONResponse({"leads": await request.app.state.store.list_leads(), **await request.app.state.store.stats()})
+    st = request.app.state.store
+    return JSONResponse({"leads": await st.list_leads(), "runs": await st.list_runs(), **await st.stats(),
+                         "notifications": {"email": bool(settings.smtp_host and settings.lead_notify_to),
+                                           "webhook": bool(settings.lead_webhook_url)}})
 
 
 @contextlib.asynccontextmanager
@@ -182,6 +196,7 @@ async def lifespan(app: Starlette):
     channels = Channels(store)
     llm = LLM()
     app.state.store = store
+    app.state.bg = set()
     app.state.channels = channels
     app.state.runner = Runner(store, channels, llm, build_graph())
 

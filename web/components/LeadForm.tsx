@@ -3,15 +3,10 @@
 import Link from "next/link";
 import { useState } from "react";
 import { sendLead } from "@/lib/agent";
+import { INTERESTS, MOMENTS } from "@/lib/interests";
 import { ArrowRight, Calendar, Check } from "./icons";
 import { useSkin } from "./SkinProvider";
 
-export const INTERESTS = [
-  { value: "gesprek", label: "Een vrijblijvend gesprek (30 min)" },
-  { value: "medewerker", label: "Een digitale medewerker inzetten" },
-  { value: "maatwerk", label: "Advies of maatwerk (per uur)" },
-  { value: "automatisering", label: "Een automatiseringsproject" },
-];
 
 const BOOKING_URL = process.env.NEXT_PUBLIC_BOOKING_URL || "";
 
@@ -47,6 +42,7 @@ export default function LeadForm({
         company: f.get("company"),
         website: f.get("website"),
         interest: f.get("interest"),
+        preferred: MOMENTS.find((m) => m.value === f.get("preferred"))?.label ?? f.get("preferred"),
         message: f.get("message"),
         consent: f.get("consent") === "on",
         hp: f.get("hp"),
@@ -115,6 +111,16 @@ export default function LeadForm({
           {INTERESTS.map((i) => (
             <option key={i.value} value={i.value}>
               {i.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Wanneer schikt een belletje?
+        <select name="preferred" defaultValue="zo-snel-mogelijk">
+          {MOMENTS.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
             </option>
           ))}
         </select>

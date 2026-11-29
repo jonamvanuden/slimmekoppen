@@ -75,3 +75,11 @@ jobs:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER || 'root' }}
         run: ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" 'bash /srv/slimmekoppen/scripts/after-deploy.sh'
+
+      # Opens the live site in a real browser and presses every button/link on every skin,
+      # plus one real demo run. Fails the workflow if anything is broken.
+      - name: Live click-test
+        run: |
+          pip install --quiet playwright
+          python -m playwright install --with-deps chromium >/dev/null
+          RUN_DEMO=1 python e2e/check_site.py

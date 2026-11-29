@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS leads (
     status      TEXT NOT NULL DEFAULT 'new'
 );
 CREATE INDEX IF NOT EXISTS leads_created_idx ON leads (created_at DESC);
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS preferred TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS notified BOOLEAN NOT NULL DEFAULT FALSE;
 """
 
 
@@ -61,6 +63,7 @@ class Store(Protocol):
     async def get_events(self, run_id: str) -> list[dict[str, Any]]: ...
     async def add_lead(self, lead: dict[str, Any]) -> int: ...
     async def list_leads(self, limit: int = 200) -> list[dict[str, Any]]: ...
+    async def list_runs(self, limit: int = 50) -> list[dict[str, Any]]: ...
     async def stats(self) -> dict[str, Any]: ...
     async def purge(self, days: int) -> None: ...
 
@@ -97,13 +100,23 @@ class MemoryStore:
     async def list_leads(self, limit: int = 200) -> list[dict[str, Any]]:
         return list(reversed(self.leads))[:limit]
 
+    async def list_runs(self, limit: int = 50) -> list[dict[str, Any]]:
+        rows = sorted(self.runs.values(), key=lambda r: r.get("created_at", 0), reverse=True)[:limit]
+        return [{k: r.get(k) for k in ("id", "created_at", "status", "task", "website", "company_name", "duration_ms", "error", "utm")}
+                for r in rows]
+
     async def stats(self) -> dict[str, Any]:
         runs = list(self.runs.values())
         return {
-            "runs": len(runs),
+            "runs_total": len(runs),
             "runs_done": sum(r.get("status") == "done" for r in runs),
-            "leads": len(self.leads),
+            "leads_total": len(self.leads),
         }
+
+    async def mark_notified(self, lead_id: int) -> None:
+        for l in self.leads:
+            if l["id"] == lead_id:
+                l["notified"] = True
 
     async def purge(self, days: int) -> None:
         cutoff = time.time() - days * 86400
@@ -175,12 +188,12 @@ class PgStore:
     async def add_lead(self, lead: dict[str, Any]) -> int:
         async with self.pool.connection() as c:
             cur = await c.execute(
-                """INSERT INTO leads (name, email, phone, company, website, interest, message, run_id, roi, source)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                """INSERT INTO leads (name, email, phone, company, website, interest, message, run_id, roi, source, preferred)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
                 (
                     lead["name"], lead["email"], lead.get("phone"), lead.get("company"), lead.get("website"),
                     lead.get("interest"), lead.get("message"), lead.get("run_id"),
-                    json.dumps(lead.get("roi") or {}), lead.get("source"),
+                    json.dumps(lead.get("roi") or {}), lead.get("source"), lead.get("preferred"),
                 ),
             )
             row = await cur.fetchone()
@@ -189,7 +202,8 @@ class PgStore:
     async def list_leads(self, limit: int = 200) -> list[dict[str, Any]]:
         async with self.pool.connection() as c:
             cur = await c.execute(
-                """SELECT id, created_at, name, email, phone, company, website, interest, message, run_id, roi, source, status
+                """SELECT id, created_at, name, email, phone, company, website, interest, message, run_id, roi, source, status,
+                          preferred, notified
                    FROM leads ORDER BY created_at DESC LIMIT %s""",
                 (limit,),
             )
@@ -198,6 +212,23 @@ class PgStore:
                 {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in zip(cols, r)}
                 for r in await cur.fetchall()
             ]
+
+    async def list_runs(self, limit: int = 50) -> list[dict[str, Any]]:
+        async with self.pool.connection() as c:
+            cur = await c.execute(
+                """SELECT id, created_at, status, task, website, company_name, duration_ms, error, utm
+                   FROM demo_runs ORDER BY created_at DESC LIMIT %s""",
+                (limit,),
+            )
+            cols = [d.name for d in cur.description]
+            return [
+                {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in zip(cols, r)}
+                for r in await cur.fetchall()
+            ]
+
+    async def mark_notified(self, lead_id: int) -> None:
+        async with self.pool.connection() as c:
+            await c.execute("UPDATE leads SET notified = TRUE WHERE id = %s", (lead_id,))
 
     async def stats(self) -> dict[str, Any]:
         async with self.pool.connection() as c:
@@ -208,7 +239,7 @@ class PgStore:
                      (SELECT count(*) FROM leads)"""
             )
             runs, done, leads = await cur.fetchone()
-        return {"runs": runs, "runs_done": done, "leads": leads}
+        return {"runs_total": runs, "runs_done": done, "leads_total": leads}
 
     async def purge(self, days: int) -> None:
         # Leads are kept (they asked to be contacted); demo content is not.

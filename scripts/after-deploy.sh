@@ -30,8 +30,19 @@ if [ ! -f agent/.env ]; then
   chmod 600 agent/.env
 fi
 
-# new settings added after the first install
-grep -q '^GOOGLE_PLACES_API_KEY=' agent/.env || printf '\n# Google reviews task (Places API New)\nGOOGLE_PLACES_API_KEY=\n' >> agent/.env
+# settings added to .env.example after the first install: append them (empty) so they are easy to fill in
+added=""
+while IFS= read -r line; do
+  key="${line%%=*}"
+  case "$line" in ''|'#'*) continue ;; esac
+  grep -q "^$key=" agent/.env || { echo "$key=" >> agent/.env; added="$added $key"; }
+done < agent/.env.example
+[ -n "$added" ] && echo "ℹ️  new settings in agent/.env:$added"
+
+# the web app needs the admin password (for /beheer) and where the agent lives
+ADMIN_TOKEN=$(grep '^ADMIN_TOKEN=' agent/.env | cut -d= -f2-)
+printf 'AGENT_URL=http://127.0.0.1:8010\nADMIN_TOKEN=%s\n' "$ADMIN_TOKEN" > web/.env
+chmod 600 web/.env
 
 # ------------------------------------------------------------------ Python deps (only when requirements change)
 cd agent
@@ -111,6 +122,7 @@ for svc in slimmekoppen-agent slimmekoppen-web; do
 done
 curl -fsS http://127.0.0.1:8010/health && echo
 grep -q '^GOOGLE_PLACES_API_KEY=.\+' agent/.env || echo "ℹ️  GOOGLE_PLACES_API_KEY is empty — the reviews demo only works with pasted reviews until you add it"
+grep -qE '^(SMTP_HOST|LEAD_WEBHOOK_URL)=.+' agent/.env || echo "⚠️  no lead notification configured (SMTP_* or LEAD_WEBHOOK_URL) — new leads only show up on /beheer"
 grep -q '^DEEPINFRA_API_KEY=.\+' agent/.env || echo "⚠️  DEEPINFRA_API_KEY is empty in $ROOT/agent/.env — the demo will fail until you add it (then: systemctl restart slimmekoppen-agent)"
 
 # ------------------------------------------------------------------ verify nginx routing per (sub)domain (works before DNS)
