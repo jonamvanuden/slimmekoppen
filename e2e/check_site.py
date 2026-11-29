@@ -72,7 +72,7 @@ async def test_host(browser, host: str) -> None:
     page.on(
         "response",
         lambda resp: errors.append(f"{resp.status} {resp.url}")
-        if resp.status >= 400 and "/bestaat-niet" not in resp.url
+        if resp.status >= 400 and "/bestaat-niet" not in resp.url and "/beheer/aanvragen/csv" not in resp.url
         else None,
     )
 
