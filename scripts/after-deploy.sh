@@ -3,7 +3,7 @@
 # Idempotent: on the first run it also does the one-time setup (database, .env, systemd, nginx, TLS).
 set -euo pipefail
 ROOT=/srv/slimmekoppen
-DOMAIN=slimmekoppen.nl
+DOMAIN=slimmekoppenzonderkoppijn.nl
 cd "$ROOT"
 
 rand() { head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32; }
@@ -71,6 +71,17 @@ if command -v certbot >/dev/null 2>&1 && [ ! -d "/etc/letsencrypt/live/$DOMAIN" 
   certbot --nginx -n --redirect --agree-tos --register-unsafely-without-email -d "$DOMAIN" -d "www.$DOMAIN" \
     || certbot --nginx -n --redirect --agree-tos --register-unsafely-without-email -d "$DOMAIN" \
     || echo "⚠️  certbot failed — does $DOMAIN point to this server yet? It is retried on the next deploy."
+fi
+
+# domain changed from slimmekoppen.nl to $DOMAIN
+if grep -q 'server_name slimmekoppen.nl' /etc/nginx/sites-available/slimmekoppen; then
+  cp deploy/nginx-slimmekoppen.conf /etc/nginx/sites-available/slimmekoppen
+  nginx -t && systemctl reload nginx
+  command -v certbot >/dev/null 2>&1 && [ ! -d "/etc/letsencrypt/live/$DOMAIN" ] && {
+    certbot --nginx -n --redirect --agree-tos --register-unsafely-without-email -d "$DOMAIN" -d "www.$DOMAIN" \
+      || certbot --nginx -n --redirect --agree-tos --register-unsafely-without-email -d "$DOMAIN" \
+      || echo "⚠️  certbot failed — does $DOMAIN point to this server yet? It is retried on the next deploy."
+  }
 fi
 
 # web moved from port 3010 (taken on this server) to 3047

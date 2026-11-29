@@ -24,7 +24,7 @@ browser ◀──SSE /agent/runs/{id}/events (live log)──────── 
 
 - **Tasks:** `inquiry` (reply email in the company's tone), `quote` (line items; prices from the website or marked *indicatief*; totals and 21% VAT are **computed in Python**, not by the LLM), `document` (structured extraction + action points), `research` (company and competitor report).
 - **Live log:** every node emits `step / log / fact / source / warn / result / roi / done` events. They are persisted in `demo_events`, and the stream resumes by `Last-Event-ID` after a reconnect or a restart.
-- **Leads:** `POST /agent/leads` stores the lead together with the `run_id` and the ROI figures the visitor saw. List them with `curl -H "Authorization: Bearer $ADMIN_TOKEN" https://slimmekoppen.nl/agent/admin/leads`.
+- **Leads:** `POST /agent/leads` stores the lead together with the `run_id` and the ROI figures the visitor saw. List them with `curl -H "Authorization: Bearer $ADMIN_TOKEN" https://slimmekoppenzonderkoppijn.nl/agent/admin/leads`.
 
 ### Guardrails built in (public demo)
 - SSRF guard: only public http(s) hosts on ports 80/443; the hostname is resolved and private, loopback or link-local IPs are refused.
@@ -63,7 +63,7 @@ cp deploy/slimmekoppen-*.service /etc/systemd/system/ && systemctl daemon-reload
 systemctl enable slimmekoppen-agent slimmekoppen-web
 cp deploy/nginx-slimmekoppen.conf /etc/nginx/sites-available/slimmekoppen
 ln -s ../sites-available/slimmekoppen /etc/nginx/sites-enabled/ && nginx -t && systemctl reload nginx
-certbot --nginx -d slimmekoppen.nl -d www.slimmekoppen.nl
+certbot --nginx -d slimmekoppenzonderkoppijn.nl -d www.slimmekoppenzonderkoppijn.nl
 ```
 
 GitHub: add the secrets `SSH_KEY` and `SSH_HOST` (the same values as firedonthire). Optional variables: `NEXT_PUBLIC_BOOKING_URL` (Calendly/Cal.com link), `NEXT_PUBLIC_CONTACT_EMAIL`.

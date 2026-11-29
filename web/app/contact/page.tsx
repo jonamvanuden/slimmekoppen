@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 };
 
 const BOOKING_URL = process.env.NEXT_PUBLIC_BOOKING_URL || "";
-const EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || "hallo@slimmekoppen.nl";
+const EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || "hallo@slimmekoppenzonderkoppijn.nl";
 
 export default async function ContactPage({
   searchParams,

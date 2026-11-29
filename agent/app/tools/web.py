@@ -14,7 +14,7 @@ import httpx
 
 log = logging.getLogger(__name__)
 
-UA = "Mozilla/5.0 (compatible; SlimmeKoppenDemo/1.0; +https://slimmekoppen.nl/bot)"
+UA = "Mozilla/5.0 (compatible; SlimmeKoppenDemo/1.0; +https://slimmekoppenzonderkoppijn.nl/bot)"
 
 # Pages that tell us most about a small business, best first.
 PRIORITY = [

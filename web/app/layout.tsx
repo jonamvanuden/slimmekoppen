@@ -10,7 +10,7 @@ const font = Plus_Jakarta_Sans({
   variable: "--font-sans",
 });
 
-const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://slimmekoppen.nl";
+const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://slimmekoppenzonderkoppijn.nl";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
