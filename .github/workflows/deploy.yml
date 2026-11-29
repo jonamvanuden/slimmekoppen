@@ -4,6 +4,14 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      all_demos:
+        description: "Also run step 1 + every demo once on the server"
+        type: boolean
+        default: false
+      demo_site:
+        description: "Website for the all-demos run"
+        default: "svmbouw.nl"
 
 concurrency:
   group: deploy
@@ -12,7 +20,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -75,6 +83,17 @@ jobs:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER || 'root' }}
         run: ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" 'bash /srv/slimmekoppen/scripts/after-deploy.sh'
+
+      # Step 1 + all 13 demos against the live agent (from the server itself, so no rate limit).
+      # Runs on a manual dispatch with all_demos, or when the commit message contains [all-demos].
+      - name: All demos (live)
+        continue-on-error: true
+        if: ${{ inputs.all_demos || contains(github.event.head_commit.message, '[all-demos]') }}
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER || 'root' }}
+          DEMO_SITE: ${{ inputs.demo_site || 'svmbouw.nl' }}
+        run: ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" "cd /srv/slimmekoppen/agent && timeout 1500 .venv/bin/python ../e2e/all_demos.py '$DEMO_SITE' nl"
 
       # Opens the live site in a real browser and presses every button/link on every skin,
       # plus one real demo run. Fails the workflow if anything is broken.

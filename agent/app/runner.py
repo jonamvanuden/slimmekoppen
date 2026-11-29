@@ -32,6 +32,7 @@ class Runner:
         t.add_done_callback(self.tasks.discard)
 
     async def _run(self, run_id: str, state: dict[str, Any], upload: tuple[str, bytes] | None) -> None:
+        pages = list(state.pop("_pages", None) or [])
         lang = state.get("lang", "nl")
         ch = self.channels.get(run_id) or self.channels.create(run_id, lang)
         llm = LangLLM(self.llm, LANG_NOTE[lang]) if lang in LANG_NOTE else self.llm
@@ -48,7 +49,8 @@ class Runner:
                     self.graph.ainvoke(
                         {**state, "has_upload": upload is not None},
                         config={
-                            "configurable": {"channel": ch, "llm": llm, "upload": upload},
+                            "configurable": {"channel": ch, "llm": llm, "upload": upload, "run_id": run_id,
+                                             "pages": pages},
                             "recursion_limit": 30,
                         },
                     ),

@@ -34,7 +34,10 @@ class Settings:
 
     # Abuse protection for the public demo
     max_concurrent_runs: int = field(default_factory=lambda: _int("MAX_CONCURRENT_RUNS", 3))
-    runs_per_ip_per_hour: int = field(default_factory=lambda: _int("RUNS_PER_IP_PER_HOUR", 5))
+    # step 1 + a few demos per visitor
+    runs_per_ip_per_hour: int = field(default_factory=lambda: _int("RUNS_PER_IP_PER_HOUR", 20))
+    # requests from these IPs (the server itself, for the deploy self-test) are not rate limited
+    rate_limit_exempt: str = field(default_factory=lambda: os.environ.get("RATE_LIMIT_EXEMPT_IPS", "127.0.0.1,::1"))
     run_timeout_s: int = field(default_factory=lambda: _int("RUN_TIMEOUT_S", 240))
     max_upload_mb: int = field(default_factory=lambda: _int("MAX_UPLOAD_MB", 8))
     max_pages: int = field(default_factory=lambda: _int("MAX_PAGES", 5))

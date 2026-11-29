@@ -2,7 +2,52 @@
 
 export const AGENT = "/agent";
 
-export type TaskKey = "opportunities" | "reviews" | "inquiry" | "quote" | "document" | "research";
+export type TaskKey = string;
+
+export type DemoInfo = {
+  id: string;
+  icon: string;
+  input: "none" | "optional" | "required";
+  title: string;
+  short: string;
+  placeholder: string;
+  steps: { key: string; label: string }[];
+};
+
+export type Recommendation = { id: string; score: number; title: string; pitch: string };
+
+export type ProfileData = {
+  profile: {
+    bedrijfsnaam?: string;
+    sector?: string;
+    plaats?: string | null;
+    omschrijving?: string;
+    diensten?: string[];
+    doelgroep?: string | null;
+    toon?: string;
+    contact?: { telefoon?: string | null; email?: string | null; adres?: string | null };
+  };
+  summary: string;
+  pages: { url: string; title: string }[];
+  recommendations: Recommendation[];
+};
+
+export async function loadCatalog(lang: string): Promise<DemoInfo[]> {
+  const r = await fetch(`${AGENT}/catalog?lang=${lang}`, { cache: "no-store" });
+  if (!r.ok) throw new Error("catalog");
+  return (await r.json()).demos;
+}
+
+export async function askAgent(kbId: string, question: string, history: { q: string; a: string }[], lang: string) {
+  const r = await fetch(`${AGENT}/kb/${kbId}/ask`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question, history, lang }),
+  });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || "Error");
+  return body as { answer: string; sources: { n: number; url: string; title: string }[] };
+}
 
 export type RunEvent = {
   seq: number;
@@ -14,7 +59,7 @@ export type RunEvent = {
 };
 
 export type RunResult = {
-  kind: "email" | "quote" | "extraction" | "report" | "reviews" | "opportunities";
+  kind: "email" | "quote" | "extraction" | "report" | "reviews" | "opportunities" | "profile" | "quote_doc" | "agent" | "campaign";
   title: string;
   markdown: string;
   copy_text?: string;
@@ -45,6 +90,7 @@ export function utm(): Record<string, string> {
 
 export async function startRun(input: {
   website: string;
+  profileId?: string;
   task: TaskKey;
   text: string;
   file: File | null;
@@ -58,6 +104,7 @@ export async function startRun(input: {
   fd.set("utm", JSON.stringify({ ...utm(), ...(input.skin ? { skin: input.skin } : {}) }));
   if (input.file) fd.set("file", input.file);
   if (input.lang) fd.set("lang", input.lang);
+  if (input.profileId) fd.set("profile_id", input.profileId);
   const res = await fetch(`${AGENT}/runs`, { method: "POST", body: fd });
   const body = await res.json().catch(() => ({}));
   if (!res.ok)

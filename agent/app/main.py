@@ -26,10 +26,15 @@ from .events import Channels
 from .graph import build_graph
 from .llm import LLM
 from .notify import notify_lead
+from . import kb as KBM
+from . import profiles as PROFILES
+from .catalog import BY_ID, LEGACY, public_catalog
 from .prompts import TASK_LABELS
 from .runner import Runner
 from .i18n import api_msg
-from .safety import UnsafeUrl, assert_public_host, hash_ip, lead_limiter, normalize_website, run_limiter
+from .safety import RateLimiter, UnsafeUrl, assert_public_host, hash_ip, lead_limiter, normalize_website, run_limiter
+
+run_limiter_chat = RateLimiter(60)
 from .store import LEAD_STATUSES, make_store
 from .tools.documents import ALLOWED_EXT
 from .tools.web import close_crawler
@@ -60,16 +65,27 @@ async def create_run(request: Request) -> JSONResponse:
     app = request.app.state
     lang = "de" if request.query_params.get("lang") == "de" else "nl"
     E = lambda m, code=400: err(api_msg(lang, m), code)  # noqa: E731
-    if not run_limiter.allow(hash_ip(client_ip(request))):
+    ip = client_ip(request)
+    if ip not in settings.rate_limit_exempt.split(",") and not run_limiter.allow(hash_ip(ip)):
         return E("Je hebt de demo het afgelopen uur al een paar keer gebruikt. Plan gerust een gesprek, dan laten we meer zien!", 429)
 
     form = await request.form(max_files=1, max_fields=10)
     lang = "de" if (form.get("lang") or request.query_params.get("lang")) == "de" else "nl"
     task = str(form.get("task") or "")
-    if task not in TASK_LABELS:
+    task = LEGACY.get(task, task)
+    if task not in TASK_LABELS and task not in BY_ID and task != "profile":
         return E("Kies een taak.")
+    profile_id = str(form.get("profile_id") or "")[:40]
+    pre: dict[str, Any] | None = None
+    if profile_id:
+        pre = PROFILES.get(profile_id)
+        if pre is None:  # e.g. after a restart: fall back to the stored profile (without page texts)
+            old = await app.store.get_run(profile_id)
+            data = ((old or {}).get("result") or {}).get("data") or {}
+            if old and data.get("profile"):
+                pre = {"website": old["website"], "profile": data["profile"], "pages": []}
     try:
-        website = normalize_website(str(form.get("website") or ""))
+        website = normalize_website(str(form.get("website") or (pre or {}).get("website") or ""))
         await assert_public_host(website)
     except UnsafeUrl as e:
         return E(str(e))
@@ -89,7 +105,8 @@ async def create_run(request: Request) -> JSONResponse:
             upload = (name, data)
     await form.close()
 
-    if task not in ("research", "reviews", "opportunities") and not text and not upload:
+    needs_input = task == "document" or (task == "reviews" and not settings.google_places_api_key)
+    if needs_input and not text and not upload:
         return E("Plak een bericht, beschrijf de taak of upload een document.")
 
     try:
@@ -106,11 +123,46 @@ async def create_run(request: Request) -> JSONResponse:
     app.channels.create(run_id, lang)
     app.runner.start(
         run_id,
-        {"task": task, "website": website, "user_text": text, "doc_name": upload[0] if upload else "", "lang": lang},
+        {"task": task, "website": website, "user_text": text, "doc_name": upload[0] if upload else "", "lang": lang,
+         **({"profile": pre["profile"], "preloaded": True, "_pages": pre["pages"]} if pre else {})},
         upload,
     )
     log.info("run %s started: %s %s", run_id, task, website)
     return JSONResponse({"run_id": run_id, "website": website, "task": task}, status_code=201)
+
+
+async def catalog(request: Request) -> JSONResponse:
+    lang = "de" if request.query_params.get("lang") == "de" else "nl"
+    return JSONResponse({"demos": public_catalog(lang, bool(settings.google_places_api_key)),
+                         "caps": {"google_places": bool(settings.google_places_api_key), "search": bool(settings.brave_api_key)}})
+
+
+async def kb_ask(request: Request) -> JSONResponse:
+    kb = KBM.get(request.path_params["kb_id"])
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    de = (kb.lang if kb else body.get("lang")) == "de"
+    if kb is None:
+        return err("Deze demo is verlopen. Start hem opnieuw." if not de else "Diese Demo ist abgelaufen. Bitte neu starten.", 404)
+    if kb.asked >= KBM.MAX_QUESTIONS or not run_limiter_chat.allow(hash_ip(client_ip(request))):
+        return err("Genoeg gevraagd voor een demo — plan gerust een gesprek!" if not de else "Genug Fragen für eine Demo – vereinbaren Sie gern ein Gespräch!", 429)
+    q = str(body.get("question") or "").strip()[:500]
+    if not q:
+        return err("Stel een vraag." if not de else "Bitte eine Frage stellen.")
+    history = [h for h in (body.get("history") or [])[-4:] if isinstance(h, dict)]
+    kb.asked += 1
+    try:
+        out = await KBM.answer(kb, request.app.state.runner.llm, q, history)
+    except Exception as e:  # noqa: BLE001
+        log.warning("kb answer failed: %s", e)
+        return err("Even geen antwoord mogelijk, probeer het opnieuw." if not de else "Gerade keine Antwort möglich, bitte erneut versuchen.", 503)
+    kb.seq += 1
+    with contextlib.suppress(Exception):  # keep the Q&A with the run, visible in /beheer
+        await request.app.state.store.add_event(kb.id, kb.seq, {"seq": kb.seq, "t": 0, "kind": "chat", "step": "chat",
+                                                                 "message": q, "data": {"answer": out["answer"]}})
+    return JSONResponse(out)
 
 
 async def get_run(request: Request) -> JSONResponse:
@@ -317,6 +369,8 @@ app = Starlette(
     routes=[
         Route("/health", health),
         Route("/runs", create_run, methods=["POST"]),
+        Route("/catalog", catalog),
+        Route("/kb/{kb_id}/ask", kb_ask, methods=["POST"]),
         Route("/runs/{run_id}", get_run),
         Route("/runs/{run_id}/events", run_events),
         Route("/leads", create_lead, methods=["POST"]),

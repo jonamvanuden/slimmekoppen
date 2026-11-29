@@ -4,7 +4,7 @@
     SITE=slimmekoppenzonderkoppijn.nl RUN_DEMO=1 python e2e/check_site.py
 
 Leads submitted here use the honeypot field, so the form flow is tested without creating a real lead.
-RUN_DEMO=1 also runs one real demo end-to-end (costs one LLM run).
+RUN_DEMO=1 also runs the wizard for real: company analysis + 3 demos on sanne, analysis + 1 demo on felix (6 LLM runs).
 """
 
 from __future__ import annotations
@@ -86,7 +86,6 @@ async def test_host(browser, host: str) -> None:
     lang = await page.get_attribute("html", "lang")
     ok(f"home loads (skin={skin}, lang={lang})")
     german = lang == "de"
-    sample_btn = "Beispiel einfügen" if german else "Voorbeeld invullen"
     if german:
         body = await page.locator("body").inner_text()
         left = [w for w in DUTCH_LEFTOVERS if w in body]
@@ -106,23 +105,15 @@ async def test_host(browser, host: str) -> None:
 
     await check("header ‘Plan een gesprek’ opens the contact form", header_cta, host)
 
-    # demo form interactions (no run is started)
+    # demo wizard, step 1 (no run is started)
     async def demo_form():
         await page.locator("#demo").scroll_into_view_if_needed()
-        tiles = page.locator(".task-tile")
-        n = await tiles.count()
-        assert n >= 5, f"only {n} task tiles"
-        for i in range(n):
-            await tiles.nth(i).click()
-            assert await tiles.nth(i).get_attribute("aria-checked") == "true", f"tile {i} not selectable"
-        await tiles.filter(has_text=re.compile("Klantvraag|Kundenanfrage")).first.click()  # inquiry (needs input)
-        await page.get_by_role("button", name=sample_btn).click()
-        assert len(await page.locator("#sk-text").input_value()) > 20, "sample not filled"
+        assert await page.locator(".wiz-steps li").count() == 3, "wizard steps missing"
         await page.locator("#sk-website").fill("")
-        await page.locator(".studio-submit .btn-primary").click()
-        await expect(page.locator(".studio-submit .form-msg.error")).to_contain_text(re.compile("website", re.I))
+        await page.locator(".wiz-site .btn-primary").click()
+        await expect(page.locator(".wiz-site .form-msg.error")).to_contain_text(re.compile("website", re.I))
 
-    await check("demo: task tiles, ‘Voorbeeld invullen’, validation", demo_form, host)
+    await check("demo wizard: step 1 + validation", demo_form, host)
 
     # ROI slider → contact carries the numbers
     async def roi():
@@ -214,58 +205,119 @@ async def test_host(browser, host: str) -> None:
     await ctx.close()
 
 
-async def demo_run(browser, sub: str = "sanne") -> None:
-    host = f"{sub}.{SITE}"
-    german = sub == "felix"
-    print(f"\n{host} — real demo run")
-    page = await browser.new_page(viewport={"width": 1366, "height": 900})
-    await page.goto(f"https://{host}/#demo", wait_until="networkidle")
-    await page.locator(".task-tile").filter(has_text=re.compile("Klantvraag|Kundenanfrage")).first.click()
-    await page.locator("#sk-website").fill(SITE)
-    await page.get_by_role("button", name="Beispiel einfügen" if german else "Voorbeeld invullen").click()
-    await page.locator(".studio-submit .btn-primary").click()
-    try:
-        await expect(page.locator(".console-log li").first).to_be_visible(timeout=20000)
-        ok("live log streams")
-        await expect(page.locator(".result")).to_be_visible(timeout=180000)
-        ok("result delivered: " + (await page.locator(".result h3").inner_text()))
-        if german:
-            log = await page.locator(".console-log").inner_text()
-            res = await page.locator(".result-body").inner_text()
-            assert "Auftrag erhalten" in log and "Unternehmen analysieren" in log, "live log not German"
-            assert "Betreff" in res, "result not German"
-            ok("live log and result are German")
-        await expect(page.locator(".after-run .roi")).to_be_visible()
-        await page.locator(".result-actions button").first.click()
-        ok("ROI + copy button")
-    except Exception as e:  # noqa: BLE001
-        err = await page.locator(".run-error").inner_text() if await page.locator(".run-error").count() else ""
-        fail(host, f"demo run: {err or str(e).splitlines()[0]}")
-    await page.close()
+async def analyze(page: Page, site: str) -> str:
+    """Wizard step 1: company analysis → demo cards. Returns the company name shown."""
+    await page.locator("#sk-website").fill(site)
+    await page.locator(".wiz-site .btn-primary").click()
+    await expect(page.locator(".console-log li").first).to_be_visible(timeout=20000)
+    ok("step 1: live log streams")
+    await expect(page.locator(".demo-card").first).to_be_visible(timeout=150000)
+    name = await page.locator(".profile-card h3").inner_text()
+    cards = await page.locator(".demo-card").count()
+    top = await page.locator(".demo-card.top .demo-main strong").all_inner_texts()
+    ok(f"step 2: profile ‘{name}’, {cards} demo cards, top: {' | '.join(top)}")
+    return name
 
 
-async def opportunities_run(browser) -> None:
-    """The showcase job against a real company with lots of public tenders (cleaning)."""
+async def pick(page: Page, demo: str) -> None:
+    """Wizard step 2: start one demo (opens 'show all' when it isn't among the first cards)."""
+    card = page.locator(f'.demo-card[data-demo="{demo}"]')
+    if not await card.count():
+        await page.locator(".wiz-pick .again .btn").click()
+    await card.locator(".demo-main").click()
+
+
+async def back_to_demos(page: Page) -> None:
+    await page.locator(".pc-actions .btn-outline").click()
+    await expect(page.locator(".demo-card").first).to_be_visible(timeout=10000)
+
+
+async def finished(page: Page, timeout: int = 240000) -> str:
+    await expect(page.locator(".result")).to_be_visible(timeout=timeout)
+    await expect(page.locator(".after-run .roi")).to_be_visible(timeout=timeout)
+    return await page.locator(".result h3").inner_text()
+
+
+async def run_failed(page: Page, host: str, what: str, e: Exception) -> None:
+    err = await page.locator(".run-error").last.inner_text() if await page.locator(".run-error").count() else ""
+    fail(host, f"{what}: {err or str(e).splitlines()[0]}")
+
+
+async def demo_run(browser) -> None:
+    """sanne: one company, then the showcase demos — tenders, own chat assistant, editable quote."""
     host = f"sanne.{SITE}"
-    print(f"\n{host} — real 'opdrachten & aanbestedingen' run (hago.nl)")
+    print(f"\n{host} — real wizard run (hago.nl)")
     page = await browser.new_page(viewport={"width": 1366, "height": 900})
     await page.goto(f"https://{host}/#demo", wait_until="networkidle")
-    await page.locator(".task-tile").filter(has_text="aanbestedingen").first.click()
-    await page.locator("#sk-website").fill("hago.nl")
-    await page.locator(".studio-submit .btn-primary").click()
     try:
-        await expect(page.locator(".result")).to_be_visible(timeout=240000)
+        await analyze(page, "hago.nl")
+    except Exception as e:  # noqa: BLE001
+        await run_failed(page, host, "step 1", e)
+        await page.close()
+        return
+
+    try:  # opportunities & tenders
+        await pick(page, "opportunities")
+        title = await finished(page)
         log = await page.locator(".console-log").inner_text()
         for line in log.splitlines():
-            if any(w in line for w in ("TenderNed", "TED", "Web “", "Nieuws “", "passende", "Beste match", "Zoektermen", "CPV")):
+            if any(w in line for w in ("TenderNed", "TED", "passende", "Beste match", "Bedrijfsprofiel")):
                 print("    " + line.strip())
         links = await page.locator(".result-body h4 a").count()
         assert links >= 1, "no opportunities in the result"
-        first = await page.locator(".result-body h4 a").first.get_attribute("href")
-        ok(f"{links} opportunities, first: {first}")
+        ok(f"opportunities: {title} — {links} links")
     except Exception as e:  # noqa: BLE001
-        err = await page.locator(".run-error").inner_text() if await page.locator(".run-error").count() else ""
-        fail(host, f"opportunities run: {err or str(e).splitlines()[0]}")
+        await run_failed(page, host, "opportunities", e)
+
+    try:  # own digital employee: chat with the crawled website
+        await back_to_demos(page)
+        await pick(page, "own_agent")
+        await expect(page.locator(".agent-chat")).to_be_visible(timeout=240000)
+        before = await page.locator(".ac-bot").count()
+        await page.locator(".ac-form input").fill("Doen jullie ook glasbewassing?")
+        await page.locator(".ac-form button").click()
+        await expect(page.locator(".ac-bot")).to_have_count(before + 1, timeout=60000)
+        answer = await page.locator(".ac-bot .ac-bubble").last.inner_text()
+        ok(f"own agent answers: {answer[:120]!r}")
+    except Exception as e:  # noqa: BLE001
+        await run_failed(page, host, "own agent", e)
+
+    try:  # quote factory: unknown prices stay editable, totals follow
+        await back_to_demos(page)
+        await pick(page, "quote_factory")
+        await expect(page.locator(".quote-doc")).to_be_visible(timeout=240000)
+        total = page.locator(".qd-grand td").last
+        before = await total.inner_text()
+        empty = page.locator(".qd-missing input.qd-num:not(.qd-qty)")
+        n_empty = await empty.count()
+        if n_empty:
+            await empty.first.fill("125")
+            await expect(total).not_to_have_text(before)
+        ok(f"quote: {await page.locator('.qd-table tbody tr').count()} lines, {n_empty} to fill in, total {before} → {await total.inner_text()}")
+    except Exception as e:  # noqa: BLE001
+        await run_failed(page, host, "quote factory", e)
+    await page.close()
+
+
+async def german_run(browser) -> None:
+    host = f"felix.{SITE}"
+    print(f"\n{host} — real wizard run (German)")
+    page = await browser.new_page(viewport={"width": 1366, "height": 900})
+    await page.goto(f"https://{host}/#demo", wait_until="networkidle")
+    try:
+        await analyze(page, SITE)
+        assert "Was soll" in await page.locator(".wiz-pick-head h3").inner_text(), "step 2 not German"
+        await pick(page, "inquiry")
+        title = await finished(page)
+        log = await page.locator(".console-log").inner_text()
+        res = await page.locator(".result-body").inner_text()
+        assert "Auftrag erhalten" in log, "live log not German"
+        assert "Betreff" in res, "result not German"
+        ok(f"German inquiry: {title}")
+        await page.locator(".result-actions button").first.click()
+        ok("copy button")
+    except Exception as e:  # noqa: BLE001
+        await run_failed(page, host, "German run", e)
     await page.close()
 
 
@@ -275,9 +327,8 @@ async def main() -> int:
         for h in HOSTS:
             await test_host(browser, h)
         if RUN_DEMO:
-            await demo_run(browser, "sanne")
-            await demo_run(browser, "felix")
-            await opportunities_run(browser)
+            await demo_run(browser)
+            await german_run(browser)
         await browser.close()
     print()
     if failures:

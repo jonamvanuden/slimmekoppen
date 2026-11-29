@@ -27,6 +27,8 @@ from .llm import LLM, LLMError, source
 from .tools.documents import document_to_text
 from .tools.reviews import find_place_reviews
 from .tools.tenders import gather_opportunities
+from . import profiles as PROFILES
+from .jobs import JOBS, Ctx
 from .tools.search import find_competitors
 from .tools.web import Page, pages_digest, read_site
 
@@ -115,12 +117,18 @@ class State(TypedDict, total=False):
     lang: str
     opportunities: list[dict[str, Any]]
     opp_stats: dict[str, Any]
+    job_result: dict[str, Any]
+    preloaded: bool
 
 
 # ------------------------------------------------------------------ helpers
 def _ctx(config: RunnableConfig) -> tuple[RunChannel, LLM]:
     c = config["configurable"]
     return c["channel"], c["llm"]
+
+
+def ch_l(ch: RunChannel, nl: str, de: str) -> str:
+    return de if ch.lang == "de" else nl
 
 
 def _company(state: State) -> str:
@@ -178,7 +186,8 @@ def _cell(v: Any) -> str:
 async def intake(state: State, config: RunnableConfig) -> State:
     ch, _ = _ctx(config)
     await ch.step("intake", "Opdracht ontvangen")
-    await ch.emit("log", f"Taak: {P.TASK_LABELS[state['task']]}")
+    if state["task"] != "profile":
+        await ch.emit("log", ch_l(ch, f"Taak: {_task_label(state)}", f"Aufgabe: {_task_label(state)}"))
     await ch.emit("log", f"Website: {state['website']}")
     if state.get("user_text"):
         words = len(state["user_text"].split())
@@ -210,6 +219,14 @@ async def read_document(state: State, config: RunnableConfig) -> State:
 async def research_company(state: State, config: RunnableConfig) -> State:
     ch, llm = _ctx(config)
     await ch.step("company", "Bedrijf onderzoeken")
+    if state.get("preloaded") and state.get("profile"):
+        cached = config["configurable"].get("pages") or []
+        p = state["profile"]
+        await ch.emit("log", ch_l(ch, "Bedrijfsprofiel uit stap 1 hergebruikt — niets opnieuw lezen.",
+                                  "Unternehmensprofil aus Schritt 1 wiederverwendet – nichts neu lesen."))
+        await ch.emit("fact", f"{p.get('bedrijfsnaam')} — {p.get('sector') or ''}" + (f", {p['plaats']}" if p.get("plaats") else ""))
+        await ch.step_done(ch_l(ch, f"Profiel van {p.get('bedrijfsnaam')} klaar", f"Profil von {p.get('bedrijfsnaam')} fertig"))
+        return {"pages": [{"url": x.url, "title": x.title} for x in cached]}
     await ch.emit("log", f"Website openen: {state['website']}")
 
     async def on_page(p: Page) -> None:
@@ -219,6 +236,7 @@ async def research_company(state: State, config: RunnableConfig) -> State:
         await ch.emit("log", msg)
 
     pages = await read_site(state["website"], settings.max_pages, on_page, on_status)
+    config["configurable"].setdefault("pages", []).extend(pages)
     if not pages:
         await ch.emit("warn", "De website kon niet gelezen worden; ik werk verder met de beschikbare informatie.")
         profile = {"bedrijfsnaam": _company(state), "sector": "onbekend", "prijzen": [], "aanspreekvorm": "u"}
@@ -335,6 +353,16 @@ async def fetch_reviews(state: State, config: RunnableConfig) -> State:
     return {"reviews": reviews, "place": place}
 
 
+async def job(state: State, config: RunnableConfig) -> State:
+    ch, llm = _ctx(config)
+    c = config["configurable"]
+    ctx = Ctx(ch=ch, llm=llm, state=dict(state), pages=c.get("pages") or [], run_id=c.get("run_id") or "run")
+    out = await JOBS[state["task"]](ctx)
+    if state["task"] == "profile":
+        PROFILES.put(ctx.run_id, state["website"], state.get("profile") or {}, ctx.pages)
+    return {"job_result": out}
+
+
 async def fetch_opportunities(state: State, config: RunnableConfig) -> State:
     ch, _ = _ctx(config)
     await ch.step("sources", "Bronnen doorzoeken")
@@ -368,6 +396,20 @@ async def analyze(state: State, config: RunnableConfig) -> State:
              "document": "Gegevens uit document halen", "research": "Onderzoeksvragen bepalen",
              "reviews": "Reviews analyseren", "opportunities": "Zoekplan maken"}[task]
     await ch.step("analyze", label)
+    extra: dict[str, Any] = {}
+    if task == "inquiry" and not state.get("user_text") and not state.get("doc_text"):
+        try:
+            q = await llm.json(
+                "Bedenk een realistische, lastige klantvraag die " + _company(state) + " morgen per mail kan krijgen "
+                "(over prijs, beschikbaarheid, voorwaarden of een uitzondering), passend bij dit profiel:\n"
+                + _profile_json(state) + '\nGeef JSON: {"van": str, "vraag": str}   // vraag: 50-100 woorden, fictieve naam',
+                max_tokens=400, temperature=0.8)
+            extra["user_text"] = str(q.get("vraag") or "")
+            state = {**state, **extra}
+            await ch.emit("fact", ch_l(ch, f"Voorbeeldvraag van {q.get('van')}: “{extra['user_text'][:140]}…”",
+                                       f"Beispielanfrage von {q.get('van')}: „{extra['user_text'][:140]}…“"))
+        except LLMError:
+            pass
     try:
         analysis = await llm.json(
             P.ANALYZE[task].format(bedrijf=_company(state),
@@ -412,7 +454,7 @@ async def analyze(state: State, config: RunnableConfig) -> State:
     for m in (analysis.get("ontbrekende_info") or [])[:3]:
         await ch.emit("log", f"Ontbreekt nog: {m}")
     await ch.step_done("Zoekplan klaar" if task == "opportunities" else "Analyse klaar")
-    return {"analysis": analysis}
+    return {"analysis": analysis, **extra}
 
 
 async def execute(state: State, config: RunnableConfig) -> State:
@@ -519,7 +561,7 @@ async def review(state: State, config: RunnableConfig) -> State:
     try:
         rv = await llm.json(
             P.REVIEW.format(
-                taak=P.TASK_LABELS[state["task"]], bedrijf=_company(state), profiel=_profile_json(state),
+                taak=_task_label(state), bedrijf=_company(state), profiel=_profile_json(state),
                 input=(_reviews_block(state) if state["task"] == "reviews" else _input_block(state))[:6000],
                 resultaat=rendered[:6000],
             ),
@@ -545,28 +587,33 @@ def after_review(state: State) -> str:
 
 async def finalize(state: State, config: RunnableConfig) -> State:
     ch, llm = _ctx(config)
+    jr = state.get("job_result")
+    if state["task"] == "profile" and jr:
+        await ch.emit("result", jr["result"]["title"], result=jr["result"])
+        return {"result": jr["result"]}
     await ch.step("finalize", "Opleveren & besparing berekenen")
-    result = render(state)
+    result = jr["result"] if jr else render(state)
     p = state.get("profile") or {}
     a = state.get("analysis") or {}
     try:
         est = await llm.json(
             P.ROI.format(
-                bedrijf=_company(state), sector=p.get("sector") or "mkb", taak=P.TASK_LABELS[state["task"]],
-                samenvatting=a.get("samenvatting") or a.get("focus") or result["title"],
+                bedrijf=_company(state), sector=p.get("sector") or "mkb", taak=_task_label(state),
+                samenvatting=(jr or {}).get("summary") or a.get("samenvatting") or a.get("focus") or result["title"],
             ),
             max_tokens=250,
             fast=True,
         )
     except LLMError:
         est = {}
-    defaults = {"inquiry": (15, 120), "quote": (45, 20), "document": (20, 80), "research": (240, 2),
-                "reviews": (8, 30), "opportunities": (180, 4)}[state["task"]]
+    defaults = ({"inquiry": (15, 120), "quote": (45, 20), "document": (20, 80), "research": (240, 2),
+                 "reviews": (8, 30), "opportunities": (180, 4)}.get(state["task"])
+                or tuple((jr or {}).get("roi") or (60, 10)))
     minutes = int(min(max(_num(est.get("handmatig_minuten"), defaults[0]), 3), 480))
     per_month = int(min(max(_num(est.get("aantal_per_maand"), defaults[1]), 1), 2000))
     roi = {
         "task": state["task"],
-        "task_label": TASK_LABELS_I18N.get(state.get("lang") or "nl", P.TASK_LABELS)[state["task"]],
+        "task_label": _task_label(state),
         "manual_minutes": minutes,
         "per_month": per_month,
         "agent_seconds": round(ch_seconds(ch)),
@@ -578,6 +625,14 @@ async def finalize(state: State, config: RunnableConfig) -> State:
     await ch.emit("roi", "Besparing", roi=roi)
     await ch.step_done("Klaar")
     return {"result": result, "roi": roi}
+
+
+def _task_label(state: State) -> str:
+    from .catalog import BY_ID
+    t = state["task"]
+    if t in BY_ID:
+        return BY_ID[t]["title"][1 if state.get("lang") == "de" else 0]
+    return TASK_LABELS_I18N.get(state.get("lang") or "nl", P.TASK_LABELS).get(t, t)
 
 
 def ch_seconds(ch: RunChannel) -> float:
@@ -798,6 +853,8 @@ def route_after_intake(state: State) -> str:
 
 
 def route_after_company(state: State) -> str:
+    if state["task"] in JOBS:
+        return "job"
     return {"research": "research_competitors", "reviews": "fetch_reviews"}.get(state["task"], "analyze")
 
 
@@ -818,6 +875,7 @@ def build_graph():
     g.add_node("research_competitors", research_competitors)
     g.add_node("fetch_reviews", fetch_reviews)
     g.add_node("fetch_opportunities", fetch_opportunities)
+    g.add_node("job", job)
     g.add_node("analyze", analyze)
     g.add_node("execute", execute)
     g.add_node("review", review)
@@ -826,7 +884,8 @@ def build_graph():
     g.add_edge(START, "intake")
     g.add_conditional_edges("intake", route_after_intake, ["read_document", "research_company"])
     g.add_edge("read_document", "research_company")
-    g.add_conditional_edges("research_company", route_after_company, ["research_competitors", "fetch_reviews", "analyze"])
+    g.add_conditional_edges("research_company", route_after_company, ["research_competitors", "fetch_reviews", "analyze", "job"])
+    g.add_edge("job", "finalize")
     g.add_edge("research_competitors", "analyze")
     g.add_edge("fetch_reviews", "analyze")
     g.add_conditional_edges("analyze", route_after_analyze, ["fetch_opportunities", "execute"])

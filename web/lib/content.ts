@@ -39,7 +39,7 @@ const nl: Content = {
     eyebrow: "Live demo",
     title: "Probeer het zelf —",
     accent: "met jouw eigen bedrijf",
-    lead: "Geef je website op, kies een taak en kijk mee terwijl de digitale medewerker je bedrijf leert kennen en het werk doet. Je krijgt een resultaat dat je direct kunt gebruiken.",
+    lead: "Eén klik: de digitale medewerker analyseert je bedrijf en laat zien welke 13 taken hij voor jóú kan doen — van offertes en concurrentieonderzoek tot een complete campagne. Kies er één en kijk live mee.",
   },
   what: {
     eyebrow: "Wat het doet",
@@ -91,7 +91,7 @@ const de: Content = {
     eyebrow: "Live-Demo",
     title: "Testen Sie es selbst –",
     accent: "mit Ihrem eigenen Unternehmen",
-    lead: "Geben Sie Ihre Website ein, wählen Sie eine Aufgabe und schauen Sie zu, wie Felix Ihr Unternehmen kennenlernt und die Arbeit erledigt. Sie erhalten ein Ergebnis, das Sie sofort verwenden können.",
+    lead: "Ein Klick: Felix analysiert Ihr Unternehmen und zeigt, welche 13 Aufgaben er für Sie übernehmen kann – von Angeboten und Wettbewerbsanalyse bis zur kompletten Kampagne. Wählen Sie eine aus und schauen Sie live zu.",
   },
   what: {
     eyebrow: "Was Felix kann",

@@ -29,6 +29,7 @@ class Hit:
     title: str
     url: str
     snippet: str
+    age: str = ""
 
 
 def _domain(url: str) -> str:
@@ -83,3 +84,34 @@ async def find_competitors(queries: list[str], own_url: str, limit: int = 4) -> 
                 if len(found) >= limit:
                     return list(found.values())
     return list(found.values())
+
+
+async def web_search(query: str, lang: str = "nl", *, news: bool = False, freshness: str | None = None,
+                     count: int = 10) -> list[Hit]:
+    """One search, Brave if configured (web or news), else DuckDuckGo HTML (web only). Never raises."""
+    async with httpx.AsyncClient(headers={"User-Agent": UA}, timeout=15, follow_redirects=True) as client:
+        try:
+            if settings.brave_api_key:
+                params = {"q": query, "count": count, "country": "de" if lang == "de" else "nl", "search_lang": lang}
+                if freshness:
+                    params["freshness"] = freshness
+                r = await client.get(
+                    f"https://api.search.brave.com/res/v1/{'news' if news else 'web'}/search", params=params,
+                    headers={"X-Subscription-Token": settings.brave_api_key, "Accept": "application/json"},
+                )
+                r.raise_for_status()
+                data = r.json()
+                items = data.get("results") if news else (data.get("web") or {}).get("results")
+                return [Hit(re.sub("<[^>]+>", "", i.get("title", "")), i.get("url", ""),
+                            unescape(re.sub("<[^>]+>", "", i.get("description", ""))), i.get("page_age") or i.get("age") or "")
+                        for i in items or [] if i.get("url")]
+            if news:
+                return []
+            return (await _ddg(client, query))[:count]
+        except (httpx.HTTPError, ValueError) as e:
+            log.warning("web_search %r failed: %s", query, e)
+            return []
+
+
+def is_directory(url: str) -> bool:
+    return bool(NOT_COMPETITORS.search(_domain(url)))

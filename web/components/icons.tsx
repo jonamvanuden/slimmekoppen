@@ -67,6 +67,62 @@ export const Target = ({ size = 28, className }: P) => (
   </svg>
 );
 
+export const Coins = ({ size = 28, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <ellipse cx="9" cy="7" rx="5.5" ry="2.5" />
+    <path d="M3.5 7v4c0 1.4 2.5 2.5 5.5 2.5M3.5 11v4c0 1.4 2.5 2.5 5.5 2.5" />
+    <ellipse cx="15" cy="13" rx="5.5" ry="2.5" />
+    <path d="M9.5 13v4c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5v-4" />
+  </svg>
+);
+
+export const Bot = ({ size = 28, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <rect x="4" y="8" width="16" height="11" rx="3.5" />
+    <path d="M12 8V5M12 4.5h.01M2 13v2M22 13v2" />
+    <circle cx="9" cy="13" r="1" />
+    <circle cx="15" cy="13" r="1" />
+    <path d="M9.5 16.2c1.4.8 3.6.8 5 0" />
+  </svg>
+);
+
+export const Handshake = ({ size = 28, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="m11 17 2 2a1.4 1.4 0 0 0 2-2M14 15l2.5 2.5a1.4 1.4 0 0 0 2-2L15 12" />
+    <path d="m2 12 4-4 4 1 3-2 3 1 6 6-3 3M2 12l5 5 2-2M9 15l2 2" />
+  </svg>
+);
+
+export const Cart = ({ size = 28, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M3 4h2.5l2.2 10.5a1.5 1.5 0 0 0 1.5 1.2h8.3a1.5 1.5 0 0 0 1.5-1.1L21 8H6.3" />
+    <circle cx="10" cy="19.5" r="1.3" />
+    <circle cx="17" cy="19.5" r="1.3" />
+  </svg>
+);
+
+export const Megaphone = ({ size = 28, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M4 10v4a1 1 0 0 0 1 1h2l6 4V5L7 9H5a1 1 0 0 0-1 1ZM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />
+  </svg>
+);
+
+export const Compass = ({ size = 28, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m15.5 8.5-2 5-5 2 2-5z" />
+  </svg>
+);
+
+export const Gears = ({ size = 28, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <circle cx="9" cy="9" r="2.5" />
+    <path d="M9 3v2M9 13v2M3 9h2M13 9h2M4.8 4.8l1.4 1.4M11.8 11.8l1.4 1.4M4.8 13.2l1.4-1.4M11.8 6.2l1.4-1.4" />
+    <circle cx="17" cy="17" r="2" />
+    <path d="M17 12.5v1.5M17 20v1.5M12.5 17H14M20 17h1.5" />
+  </svg>
+);
+
 export const Upload = ({ size = 22, className }: P) => (
   <svg {...base(size)} className={className}>
     <path d="M12 15V4M7 8.5 12 4l5 4.5M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15" />

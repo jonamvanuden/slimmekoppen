@@ -87,11 +87,73 @@ from app.tools.web import Page  # noqa: E402
 
 
 # ------------------------------------------------------------- fakes
+def job_fake(p: str):
+    from app.catalog import DEMOS
+    if "Kies welke demo's" in p:
+        return {"samenvatting": "Installateur in Zwolle.", "aanbevelingen": [
+            {"id": "opportunities", "score": 95, "titel": "Vind scholen die nu installateurs zoeken", "pitch": "Voor De Vries."},
+            {"id": "own_agent", "score": 90, "titel": "Jouw eigen assistent", "pitch": "x"},
+            {"id": "bestaat_niet", "score": 99, "titel": "x", "pitch": "x"}]}
+    if "omzet vinden die concurrenten laten liggen" in p:
+        return {"markt": "installatie", "regio": "Zwolle", "zoekopdrachten": ["wie kan installateur aanraden Zwolle"], "nieuws": ["warmtepomp tekort"]}
+    if "Je bent salesstrateeg" in p:
+        return {"samenvatting": "Veel vraag.", "kansen": [{"id": "h1", "type": "aanbeveling", "wat": "Iemand zoekt installateur.", "potentie": "hoog", "actie": "Reageer."},
+                                                         {"id": "h999", "type": "klacht", "wat": "verzonnen", "potentie": "hoog", "actie": "x"}]}
+    if "Bedenk een realistische, specifieke offerteaanvraag" in p:
+        return {"klant": "Petra Smit", "bedrijf_klant": "VvE De Linde", "onderwerp": "Onderhoud 12 ketels", "aanvraag": "Graag offerte voor 12 ketels."}
+    if "Stel een professionele offerte op" in p:
+        return {"titel": "Offerte onderhoud", "inleiding": "Dank!", "regels": [
+            {"omschrijving": "Onderhoud cv-ketel", "aantal": 12, "eenheid": "beurt", "prijs_per_eenheid": 95, "bron": "website"},
+            {"omschrijving": "Voorrijkosten", "aantal": 1, "eenheid": "st", "prijs_per_eenheid": None, "toelichting": "Vul je tarief in"}],
+            "voorwaarden": ["14 dagen"], "geldigheid_dagen": 30, "afsluiting": "Groet"}
+    if "Je bent marktanalist" in p:
+        return {"samenvatting": "Sterke markt.", "concurrenten": [{"naam": "Concurrent BV", "positionering": "goedkoop", "diensten": ["cv"],
+                "prijzen": "€ 89 onderhoud", "garanties": None, "klachten": [{"tekst": "traag", "bron": "h1"}], "nieuws": [], "zwakte": "traag"}],
+                "winnen": [{"titel": "Snelheid", "uitleg": "Binnen 24 uur", "eerste_stap": "Garantie op site"}] * 3}
+    if "Je bent een kritische klant" in p:
+        return {"vragen": ["Wat kost een warmtepomp?", "Werken jullie in Deventer?"], "begroeting": "Hoi! Ik ben de assistent van De Vries."}
+    if "zoekt zakenpartners" in p:
+        return {"regio": "Zwolle", "types": [{"type": "Architect", "waarom": "zelfde klanten", "zoekopdracht": "architect Zwolle"}]}
+    if "samenwerkingsvoorstellen" in p:
+        return {"samenvatting": "Goede partners.", "partners": [{"id": "p1", "naam": "Architectenbureau Zwolle", "overlap": "nieuwbouw", "idee": "doorverwijzen",
+                                                               "onderwerp": "Samenwerken?", "mail": "Beste team, ..."}]}
+    if "waarschijnlijk regelmatig in" in p:
+        return {"inkoop": [{"categorie": "Warmtepompen", "voorbeeldproduct": "Daikin 5kW", "waarom": "kernproduct", "zoekopdracht": "warmtepomp groothandel prijs"}]}
+    if "Je bent inkoper" in p:
+        return {"samenvatting": "Prijzen variëren.", "categorieen": [{"categorie": "Warmtepompen", "aanbod": [
+            {"id": "s1", "leverancier": "Groothandel X", "product": "Daikin 5kW", "prijs": "€ 3.100", "eenheid": "st"}], "tip": "Vraag staffel"}],
+            "nodig_voor_besparing": ["Huidige inkoopprijs"]}
+    if "complete marketingcampagne" in p:
+        return {"inzicht": "Subsidie", "idee": "Warmte zonder gedoe", "doelgroep": "Huiseigenaren", "bron_ids": ["h1"],
+                "landing": {"kop": "Warmtepomp zonder gedoe", "subkop": "In 1 dag", "secties": [{"titel": "Hoe", "tekst": "Zo"}], "bewijs": ["4,8 ★"], "cta": "Plan schouw"},
+                "posts": [{"kanaal": "LinkedIn", "tekst": f"Post {i}"} for i in range(5)], "salesmail": {"onderwerp": "Hoi", "tekst": "Mail"},
+                "aanbod": {"naam": "Pakket", "inhoud": ["Schouw"], "prijs": "prijs op aanvraag", "geldig_tot": "31 dec"}}
+    if "Welke 3 aangrenzende markten" in p:
+        return {"markten": [{"naam": "Kinderopvang", "soort": "sector", "waarom": "veel ketels", "zoekopdrachten": ["kinderopvang Zwolle"]}]}
+    if "markttoetredingsvoorstel" in p:
+        return {"samenvatting": "Kansrijk.", "markten": [{"naam": "Kinderopvang", "waarom": "x", "voorbeeldklanten": [{"id": "k1", "naam": "KDV Zon", "waarom": "groot"}],
+                "propositie": "Zorgeloos", "aanbod": "Onderhoud", "kanaal": "Mail", "plan_30_dagen": ["Bel 10"], "risico": "Budget"}]}
+    if "Breng de waarschijnlijke werkprocessen" in p:
+        return {"processen": [{"naam": "Storingsmeldingen", "hoe_vaak": "dagelijks", "minuten_per_keer": 10, "repeterend": "intake", "automatiseerbaar": 80}],
+                "automatiseringen": [{"naam": "Storingsintake", "trigger": "mail", "stappen": ["lees", "plan"], "resultaat": "afspraak", "uren_per_maand": 20}],
+                "demo": {"automatisering": "Storingsintake", "invoer_soort": "storingsmails",
+                         "voorbeelden": [{"van": "Jan", "onderwerp": "Ketel lekt", "inhoud": "Help"}]}}
+    if "Voer deze automatisering uit" in p:
+        return {"uitvoer": [{"nr": 1, "categorie": "Spoed", "kerngegevens": "lekkage", "actie_gedaan": "Ingepland", "concept": "Monteur morgen 8:00"}],
+                "samenvatting": "1 melding verwerkt"}
+    if "lastige klantvraag" in p:
+        return {"van": "Fatima", "vraag": "Kunnen jullie volgende week een warmtepomp plaatsen en wat kost dat?"}
+    return None
+
+
 class FakeLLM:
     def __init__(self) -> None:
         self.reviews = 0
 
     async def json(self, prompt: str, **kw):
+        j = job_fake(prompt)
+        if j is not None:
+            return j
         if "bedrijfsprofiel op" in prompt:
             return {"bedrijfsnaam": "Installatiebedrijf De Vries", "sector": "installatiebedrijf", "plaats": "Zwolle",
                     "diensten": ["cv-ketels", "warmtepompen", "onderhoud"], "aanspreekvorm": "je",
@@ -141,6 +203,8 @@ class FakeLLM:
                 "gevraagd": [{"omschrijving": "warmtepomp", "aantal": 1}], "focus": "algemeen", "vragen_": []}
 
     async def chat(self, prompt: str, **kw):
+        if "digitale klantenservicemedewerker" in prompt:
+            return "We plaatsen warmtepompen in heel Overijssel [1]. Voor een prijs bellen we je graag [2]."
         return "## Samenvatting\nPrima.\n\n## Concurrentievergelijking\n| Bedrijf | Aanbod |\n|---|---|\n| A | B |"
 
     async def aclose(self):
@@ -188,6 +252,27 @@ async def fake_opps(*, lang, keywords, cpvs, web_queries, news_queries, on_log=N
 G.gather_opportunities = fake_opps
 
 
+async def fake_web_search(query, lang="nl", *, news=False, freshness=None, count=10):
+    from app.tools.search import Hit
+    return [Hit(f"Resultaat {query}", f"https://voorbeeld-{abs(hash(query)) % 1000}.nl/{'n' if news else 'w'}", "snippet", "2 dagen")]
+
+
+async def fake_read_site2(url, max_pages=5, on_page=None, on_status=None, budget_s=30):
+    pages = [Page(url, "Pagina " + url, "Wij doen installaties in Overijssel. Onderhoud kost € 95 per beurt. " * 30),
+             Page(url.rstrip("/") + "/contact", "Contact", "Bel 038-1234567 of mail info@devries.nl. Wij werken in heel Overijssel. " * 20)]
+    for p in pages[:max_pages]:
+        if on_page:
+            await on_page(p)
+    return pages[:max_pages]
+
+
+import app.jobs as J  # noqa: E402
+
+J.web_search = fake_web_search
+J.read_site = fake_read_site2
+J.find_competitors = fake_find
+
+
 G.gather_opportunities = fake_opps
 async def fake_opps(*, lang, keywords, cpvs, web_queries, news_queries, on_log=None):
     from app.tools.tenders import Opportunity
@@ -209,7 +294,7 @@ G.document_to_text = fake_doc
 
 
 # ------------------------------------------------------------- graph-level tests
-async def run_graph(task: str, text: str = "", upload=None, lang: str = "nl"):
+async def run_graph(task: str, text: str = "", upload=None, lang: str = "nl", extra: dict | None = None):
     from app.events import Channels
     from app.runner import Runner
     from app.store import MemoryStore
@@ -221,7 +306,7 @@ async def run_graph(task: str, text: str = "", upload=None, lang: str = "nl"):
     await store.create_run({"id": rid, "task": task, "website": "https://devries.nl/"})
     ch = channels.create(rid, lang)
     runner.start(rid, {"task": task, "website": "https://devries.nl/", "user_text": text,
-                       "doc_name": upload[0] if upload else "", "lang": lang}, upload)
+                       "doc_name": upload[0] if upload else "", "lang": lang, **(extra or {})}, upload)
     events = [e async for e in ch.subscribe()]
     return events, await store.get_run(rid)
 
@@ -286,6 +371,48 @@ async def graph_tests() -> None:
     ev, run = await run_graph("opportunities", lang="de")
     assert "Öffentliche Ausschreibungen" in run["result"]["markdown"] and "Suchplan erstellen" in [e["message"] for e in ev]
     print("✓ opportunities in German")
+
+    # ---- step 1 + every new demo job, reusing the profile
+    ev, run = await run_graph("profile")
+    assert ev[-1]["kind"] == "done", ev[-1]
+    res = run["result"]
+    assert res["kind"] == "profile" and res["data"]["profile"]["bedrijfsnaam"] == "Installatiebedrijf De Vries"
+    recs = res["data"]["recommendations"]
+    from app.catalog import DEMOS
+    assert {r["id"] for r in recs} == {d["id"] for d in DEMOS} and recs[0]["id"] == "opportunities", [r["id"] for r in recs][:4]
+    assert not any(e["kind"] == "roi" for e in ev)
+    print(f"✓ step 1: profile + {len(recs)} recommendations (unknown ids dropped)")
+    profile = run["result"]["data"]["profile"]
+    pages = [Page("https://devries.nl/", "Home", "Wij installeren warmtepompen in Overijssel. " * 40)]
+    expect = {"hidden_revenue": "Iemand zoekt installateur", "quote_factory": "Onderhoud cv-ketel", "competitors": "Drie manieren",
+              "own_agent": "Kennisbank", "partners": "Architectenbureau Zwolle", "procurement": "Groothandel X",
+              "campaign": "Warmte zonder gedoe", "next_market": "KDV Zon", "no_admin": "Monteur morgen 8:00",
+              "opportunities": "Vervanging cv", "inquiry": "Onderwerp"}
+    for task, needle in expect.items():
+        ev, run = await run_graph(task, extra={"profile": dict(profile, zoektermen_concurrenten=["installateur Zwolle"]),
+                                               "preloaded": True, "_pages": list(pages)})
+        assert ev[-1]["kind"] == "done", (task, ev[-1])
+        msgs = [e["message"] for e in ev]
+        assert any("hergebruikt" in m for m in msgs), (task, "profile not reused")
+        r = run["result"]
+        blob = r["markdown"] + json.dumps(r.get("data") or {}, ensure_ascii=False)
+        assert needle in blob, (task, blob[:600])
+        assert "verzonnen" not in blob and "h999" not in blob, task
+        assert run["roi"] and run["roi"]["manual_minutes"] > 0, task
+        print(f"  ✓ {task:15s} {len(ev):3d} events · {r['title'][:60]}")
+    qd = None
+    ev, run = await run_graph("quote_factory", extra={"profile": profile, "preloaded": True, "_pages": pages})
+    qd = run["result"]["data"]
+    assert [l["prijs"] for l in qd["lines"]] == [95.0, None], qd["lines"]  # unknown price stays empty
+    ev, run = await run_graph("own_agent", extra={"profile": profile, "preloaded": True, "_pages": pages})
+    from app import kb as KBM
+    kbase = KBM.get(run["result"]["data"]["kb_id"])
+    assert kbase and len(kbase.chunks) > 3 and kbase.search("onderhoud kost")[0].text
+    ans = await KBM.answer(kbase, FakeLLM(), "Wat kost onderhoud?", [])
+    assert ans["sources"] and ans["sources"][0]["n"] == 1, ans
+    ev, run = await run_graph("campaign", lang="de", extra={"profile": profile, "preloaded": True, "_pages": pages})
+    assert "Kampagne" in run["result"]["markdown"] and "Unternehmensprofil aus Schritt 1" in " ".join(e["message"] for e in ev)
+    print("✓ all demo jobs: profile reuse, sources-only, quote keeps unknown prices open, KB search + cited answer, German")
 
     ev, run = await run_graph("research")
     assert ev[-1]["kind"] == "done" and any(e["step"] == "competitors" for e in ev)
@@ -379,12 +506,48 @@ def http_test() -> None:
     leads = admin("/admin/leads")["leads"]
     assert leads[0]["status"] == "contacted" and leads[0]["note"] == "Gebeld"
     assert b"Sanne" in admin("/admin/leads.csv")
+    cat = json.loads(urllib.request.urlopen("http://127.0.0.1:8765/catalog?lang=de").read())
+    assert len(cat["demos"]) == 13 and cat["demos"][0]["title"].startswith("Umsatz") and "steps" in cat["demos"][0]
+    assert next(d for d in cat["demos"] if d["id"] == "reviews")["input"] == "required"  # no Places key in tests
+
+    def post_run(fields):
+        b = "----sk" + uuid.uuid4().hex
+        body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields.items()) + f"--{b}--\r\n".encode()
+        rq = urllib.request.Request("http://127.0.0.1:8765/runs", data=body, headers={"Content-Type": f"multipart/form-data; boundary={b}"})
+        return json.loads(urllib.request.urlopen(rq).read())
+
+    def wait_done(rid):
+        with urllib.request.urlopen(f"http://127.0.0.1:8765/runs/{rid}/events", timeout=30) as r:
+            last = None
+            for line in r:
+                if line.startswith(b"data:"):
+                    last = json.loads(line[5:])
+                    if last["kind"] in ("done", "error"):
+                        return last
+        return last
+
+    prof = post_run({"task": "profile", "website": "devries.nl"})
+    assert wait_done(prof["run_id"])["kind"] == "done"
+    agent_run = post_run({"task": "own_agent", "profile_id": prof["run_id"]})
+    assert agent_run["website"] == "https://devries.nl/"
+    assert wait_done(agent_run["run_id"])["kind"] == "done"
+    ask = urllib.request.Request(f"http://127.0.0.1:8765/kb/{agent_run['run_id']}/ask", data=json.dumps({"question": "Wat kost onderhoud?"}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    reply = json.loads(urllib.request.urlopen(ask).read())
+    assert "[1]" in reply["answer"] and reply["sources"], reply
+    doc_req = None
+    try:
+        post_run({"task": "document", "profile_id": prof["run_id"]})
+        raise AssertionError("document without input accepted")
+    except urllib.error.HTTPError as e:
+        assert e.code == 400
+
     pub = json.loads(urllib.request.urlopen(f"http://127.0.0.1:8765/runs/{run['run_id']}").read())
     assert "input_preview" not in pub
 
     server.should_exit = True
     th.join(timeout=5)
-    print(f"✓ http + sse — {len(kinds)} live events, replay ok, leads ok, admin api ok")
+    print(f"✓ http + sse — {len(kinds)} live events, replay ok, leads ok, admin api ok, catalog, step1→demo, chat")
 
 
 def tender_unit_tests() -> None:

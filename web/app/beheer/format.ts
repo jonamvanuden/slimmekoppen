@@ -5,6 +5,16 @@ export const TASK: Record<string, string> = {
   quote: "Offerte",
   document: "Document",
   research: "Onderzoek",
+  profile: "Stap 1 · bedrijfsanalyse",
+  hidden_revenue: "Verborgen omzet",
+  quote_factory: "Offertefabriek",
+  competitors: "Concurrentie-inlichtingen",
+  own_agent: "Eigen digitale medewerker",
+  partners: "Zakenpartners",
+  procurement: "Digitale inkoper",
+  campaign: "Marketingcampagne",
+  next_market: "Volgende markt",
+  no_admin: "Zonder administratie",
 };
 
 export const LEAD_STATUS: Record<string, string> = {
