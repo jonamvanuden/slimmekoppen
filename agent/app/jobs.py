@@ -17,6 +17,7 @@ from typing import Any, Awaitable, Callable
 from urllib.parse import urlparse
 
 from . import kb as KBM
+from .config import settings
 from .catalog import BY_ID, llm_catalog
 from .events import RunChannel
 from .llm import LLM, LLMError, source
@@ -194,7 +195,122 @@ Geef JSON (kort houden):
 - pitch: 1 zin (max 22 woorden), specifiek voor dit bedrijf (noem hun diensten, regio of klanten). Geen beloftes over resultaten."""
 
 
+def _profile_public(p: dict[str, Any]) -> dict[str, Any]:
+    keep = ("bedrijfsnaam", "sector", "plaats", "omschrijving", "diensten", "doelgroep", "usps", "toon", "aanspreekvorm",
+            "contact", "openingstijden", "prijzen")
+    return {k: p.get(k) for k in keep}
+
+
+# ------------------------------------------------------------------ website scan (when the site is too thin for demos)
+SITE_REVIEW = """Je bent een nuchtere webadviseur voor mkb-bedrijven. Hieronder staat wat we op de website van {bedrijf}
+({website}) konden lezen, plus een automatische controle van wat er wel en niet op staat. Er staat te weinig op de
+site om een digitale medewerker zinnig werk te laten doen (informatiescore {score}/100).
+
+Gelezen tekst:
+{bronnen}
+
+Controle (true = aanwezig):
+{checks}
+
+Schrijf een eerlijke websitescan. Gebruik alleen feiten uit de gelezen tekst; verzin niets over het bedrijf.
+Geef JSON:
+{{
+  "samenvatting": str,          // 2-3 zinnen: wat de website nu over het bedrijf vertelt (of dat er bijna niets te lezen is)
+  "sterk": [str],               // 0-3 dingen die al goed zijn — alleen als ze er echt staan
+  "verbeterpunten": [{{"punt": str, "waarom": str, "voorbeeld": str}}]   // 3-6, belangrijkste eerst; voorbeeld = concrete tekst of sectie om toe te voegen
+}}"""
+
+IMPROVE: dict[str, tuple[tuple[str, str], tuple[str, str]]] = {
+    "readable": (("Laat je website ook zonder browser lezen", "Je site blokkeert automatische lezers of toont pas tekst na JavaScript. Zoekmachines en AI-assistenten zien dan minder van je bedrijf."),
+                 ("Website auch ohne Browser lesbar machen", "Ihre Seite blockiert automatische Leser oder zeigt Text erst nach JavaScript. Suchmaschinen und KI-Assistenten sehen dann weniger von Ihrem Unternehmen.")),
+    "content": (("Schrijf meer over wat je doet", "Er staat weinig tekst op de site. Bezoekers (en een digitale medewerker) kunnen niet zien wat je precies doet."),
+                ("Mehr darüber schreiben, was Sie tun", "Auf der Seite steht wenig Text. Besucher (und ein digitaler Mitarbeiter) sehen nicht, was Sie genau machen.")),
+    "services": (("Zet je diensten of producten op een rij", "Een aparte pagina of sectie per dienst maakt duidelijk waarvoor klanten bij je terechtkunnen."),
+                 ("Leistungen oder Produkte auflisten", "Eine eigene Seite oder ein Abschnitt pro Leistung zeigt klar, wofür Kunden zu Ihnen kommen.")),
+    "description": (("Vertel in twee zinnen wat je doet en voor wie", "Bovenaan de homepage hoort direct te staan wat je bedrijf doet, voor welke klanten en waar."),
+                    ("In zwei Sätzen sagen, was Sie tun und für wen", "Ganz oben auf der Startseite sollte stehen, was Ihr Unternehmen macht, für welche Kunden und wo.")),
+    "contact": (("Maak contact opnemen makkelijk", "Telefoonnummer, e-mailadres en adres horen op elke pagina, bijvoorbeeld in de footer."),
+                ("Kontakt leicht machen", "Telefonnummer, E-Mail und Adresse gehören auf jede Seite, zum Beispiel in den Footer.")),
+    "location": (("Noem je vestigingsplaats en werkgebied", "Lokale klanten zoeken op plaatsnaam; zonder werkgebied weten ze niet of je bij hen komt."),
+                 ("Standort und Einsatzgebiet nennen", "Lokale Kunden suchen nach Ortsnamen; ohne Einsatzgebiet wissen sie nicht, ob Sie zu ihnen kommen.")),
+    "prices": (("Geef een indicatie van prijzen", "Een vanaf-prijs of prijsvoorbeeld filtert aanvragen en wekt vertrouwen."),
+               ("Preisindikation angeben", "Ein Ab-Preis oder Preisbeispiel filtert Anfragen und schafft Vertrauen.")),
+    "proof": (("Laat zien wat klanten van je vinden", "Reviews, referenties of projectfoto's met een korte beschrijving overtuigen nieuwe klanten."),
+              ("Zeigen, was Kunden von Ihnen halten", "Bewertungen, Referenzen oder Projektfotos mit kurzer Beschreibung überzeugen neue Kunden.")),
+    "about": (("Voeg een 'over ons'-pagina toe", "Wie zit er achter het bedrijf, sinds wanneer en waarom? Dat maakt je herkenbaar en betrouwbaar."),
+              ("Eine 'Über uns'-Seite ergänzen", "Wer steckt hinter dem Unternehmen, seit wann und warum? Das macht Sie greifbar und vertrauenswürdig.")),
+    "cta": (("Maak de volgende stap duidelijk", "Een knop als 'Vraag een offerte aan' of 'Plan een afspraak' op elke pagina levert meer aanvragen op."),
+            ("Den nächsten Schritt klar machen", "Ein Button wie 'Angebot anfordern' oder 'Termin vereinbaren' auf jeder Seite bringt mehr Anfragen.")),
+}
+
+
+async def website_review(ctx: Ctx) -> dict[str, Any]:
+    """The site is too thin: a scan of what it says and what's missing (no demos)."""
+    q = ctx.state.get("quality") or {}
+    i = 1 if ctx.lang == "de" else 0
+    missing = [c["key"] for c in q.get("checks", []) if not c["ok"]]
+    blob = pages_digest(ctx.pages, 1500, 9000) if ctx.pages else ""
+    if not blob:
+        blob = ctx.L(f"(niets leesbaar{': ' + q['blocked'] if q.get('blocked') else ''})",
+                     f"(nichts lesbar{': ' + q['blocked'] if q.get('blocked') else ''})")
+    checks = "\n".join(f"- {c['label']}: {str(c['ok']).lower()}" for c in q.get("checks", []))
+    try:
+        r = await ask(ctx, SITE_REVIEW.format(bedrijf=ctx.company, website=ctx.state["website"], score=q.get("score", 0),
+                                              bronnen=source("website", blob, 9500), checks=checks),
+                      need=("samenvatting", "verbeterpunten"), max_tokens=1200)
+    except LLMError:
+        r = {}
+    improvements = [{"point": str(x.get("punt") or ""), "why": str(x.get("waarom") or ""), "example": str(x.get("voorbeeld") or "")}
+                    for x in (r.get("verbeterpunten") or []) if isinstance(x, dict) and x.get("punt")][:6]
+    if not improvements:  # LLM unavailable: the checks themselves say what to fix
+        improvements = [{"point": IMPROVE[k][i][0], "why": IMPROVE[k][i][1], "example": ""} for k in missing if k in IMPROVE][:6]
+    summary = str(r.get("samenvatting") or "") or ctx.L(
+        f"Op {ctx.state['website']} staat te weinig informatie om een goed beeld van het bedrijf te krijgen.",
+        f"Auf {ctx.state['website']} steht zu wenig, um ein gutes Bild vom Unternehmen zu bekommen.")
+    return {"summary": summary, "good": _strs(r.get("sterk"), 3), "improvements": improvements}
+
+
+def review_markdown(ctx: Ctx, review: dict[str, Any]) -> str:
+    L, q = ctx.L, ctx.state.get("quality") or {}
+    out = [f"## {L('Websitescan', 'Website-Check')}: {ctx.company}", "",
+           f"**{L('Informatiescore', 'Informations-Score')}: {q.get('score', 0)}/100** — "
+           + L("te weinig informatie voor een digitale medewerker.", "zu wenig Informationen für einen digitalen Mitarbeiter."), "",
+           review["summary"], ""]
+    out += [f"- {'✓' if c['ok'] else '✗'} {c['label']}" for c in q.get("checks", [])]
+    if review["good"]:
+        out += ["", f"### {L('Wat al goed is', 'Was schon gut ist')}", *[f"- {x}" for x in review["good"]]]
+    out += ["", f"### {L('Wat ontbreekt', 'Was fehlt')}"]
+    for n, x in enumerate(review["improvements"], 1):
+        out += [f"{n}. **{x['point']}** — {x['why']}" + (f" *{L('Bijvoorbeeld', 'Zum Beispiel')}: {x['example']}*" if x["example"] else "")]
+    return "\n".join(out)
+
+
+async def site_review_job(ctx: Ctx) -> dict[str, Any]:
+    """A demo was asked for a site that is too thin: scan instead of a made-up result."""
+    await ctx.step("site_review", "Website beoordelen", "Website prüfen")
+    await ctx.log("Te weinig informatie op de website voor deze demo — ik maak een websitescan in plaats van te gokken.",
+                  "Zu wenig Informationen auf der Website für diese Demo – ich erstelle einen Website-Check statt zu raten.")
+    review = await website_review(ctx)
+    await ctx.done(f"{len(review['improvements'])} verbeterpunten", f"{len(review['improvements'])} Verbesserungspunkte")
+    return {"result": {"kind": "site_review", "title": ctx.L(f"Websitescan: {ctx.company}", f"Website-Check: {ctx.company}"),
+                       "markdown": review_markdown(ctx, review), "data": {"quality": ctx.state.get("quality"), "review": review}},
+            "summary": review["summary"], "roi": None, "no_roi": True}
+
+
 async def profile_job(ctx: Ctx) -> dict[str, Any]:
+    q = ctx.state.get("quality") or {"ok": True}
+    if not q.get("ok", True):
+        await ctx.step("recommend", "Website beoordelen", "Website prüfen")
+        await ctx.ch.emit("warn", ctx.L(
+            f"Informatiescore {q.get('score')}/100 (minimaal {q.get('min_score')}): te weinig om een digitale medewerker zinnig werk te laten doen. Geen demo's — wel een websitescan.",
+            f"Informations-Score {q.get('score')}/100 (mindestens {q.get('min_score')}): zu wenig für sinnvolle Arbeit eines digitalen Mitarbeiters. Keine Demos – dafür ein Website-Check."))
+        review = await website_review(ctx)
+        await ctx.done(f"{len(review['improvements'])} verbeterpunten", f"{len(review['improvements'])} Verbesserungspunkte")
+        return {"result": {"kind": "profile", "title": ctx.company, "markdown": review_markdown(ctx, review),
+                           "data": {"profile": _profile_public(ctx.profile), "summary": review["summary"],
+                                    "pages": [{"url": pg.url, "title": pg.title} for pg in ctx.pages], "recommendations": [],
+                                    "quality": q, "review": review}},
+                "summary": review["summary"], "roi": None}
     await ctx.step("recommend", "Passende demo's kiezen", "Passende Demos auswählen")
     await ctx.log("Bekijken welke digitale medewerkers voor dit bedrijf het meeste opleveren…",
                   "Prüfen, welche digitalen Mitarbeiter diesem Unternehmen am meisten bringen…")
@@ -226,15 +342,14 @@ async def profile_job(ctx: Ctx) -> dict[str, Any]:
     await ctx.done(f"{sum(1 for r in ordered if r['score'] >= 70)} demo's passen goed",
                    f"{sum(1 for r in ordered if r['score'] >= 70)} Demos passen gut")
     p = ctx.profile
-    keep = ("bedrijfsnaam", "sector", "plaats", "omschrijving", "diensten", "doelgroep", "usps", "toon", "aanspreekvorm",
-            "contact", "openingstijden", "prijzen")
-    profile = {k: p.get(k) for k in keep}
+    profile = _profile_public(p)
     return {
         "result": {
             "kind": "profile", "title": ctx.company,
             "markdown": f"## {ctx.company}\n\n{data.get('samenvatting') or p.get('omschrijving') or ''}",
             "data": {"profile": profile, "summary": data.get("samenvatting") or p.get("omschrijving") or "",
-                     "pages": [{"url": pg.url, "title": pg.title} for pg in ctx.pages], "recommendations": ordered},
+                     "pages": [{"url": pg.url, "title": pg.title} for pg in ctx.pages], "recommendations": ordered,
+                     "quality": ctx.state.get("quality")},
         },
         "summary": data.get("samenvatting") or "",
         "roi": None,
@@ -494,9 +609,13 @@ async def own_agent(ctx: Ctx) -> dict[str, Any]:
     async def on_page(pg: Page) -> None:
         await ctx.ch.emit("source", pg.title or pg.url, url=pg.url, words=len(pg.text.split()))
 
-    deeper = await read_site(ctx.state["website"], max_pages=14, on_page=on_page, budget_s=45)
-    have = {p.url for p in deeper}
-    pages = deeper + [p for p in ctx.pages if p.url not in have]
+    if len(ctx.pages) >= 10:  # step 1 already read the site (up to MAX_PAGES pages): no need to crawl again
+        pages = list(ctx.pages)
+        await ctx.log(f"{len(pages)} pagina's uit stap 1 hergebruikt", f"{len(pages)} Seiten aus Schritt 1 wiederverwendet")
+    else:
+        deeper = await read_site(ctx.state["website"], max_pages=max(settings.max_pages, 14), on_page=on_page, budget_s=45)
+        have = {p.url for p in deeper}
+        pages = deeper + [p for p in ctx.pages if p.url not in have]
     await ctx.done(f"{len(pages)} pagina's gelezen", f"{len(pages)} Seiten gelesen")
 
     await ctx.step("kb", "Kennisbank bouwen", "Wissensbasis aufbauen")

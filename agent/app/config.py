@@ -40,7 +40,8 @@ class Settings:
     rate_limit_exempt: str = field(default_factory=lambda: os.environ.get("RATE_LIMIT_EXEMPT_IPS", "127.0.0.1,::1"))
     run_timeout_s: int = field(default_factory=lambda: _int("RUN_TIMEOUT_S", 240))
     max_upload_mb: int = field(default_factory=lambda: _int("MAX_UPLOAD_MB", 8))
-    max_pages: int = field(default_factory=lambda: _int("MAX_PAGES", 5))
+    # pages read per website in step 1 (homepage + up to two link levels, 8 requests at a time)
+    max_pages: int = field(default_factory=lambda: _int("MAX_PAGES", 30))
     retention_days: int = field(default_factory=lambda: _int("RETENTION_DAYS", 14))
 
     # Salt for hashing visitor IPs (we never store raw IPs)

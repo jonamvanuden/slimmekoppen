@@ -28,7 +28,8 @@ from .tools.documents import document_to_text
 from .tools.reviews import find_place_reviews
 from .tools.tenders import gather_opportunities
 from . import profiles as PROFILES
-from .jobs import JOBS, Ctx
+from .jobs import JOBS, Ctx, site_review_job
+from .quality import assess as assess_quality
 from .tools.search import find_competitors, web_search
 from .tools.web import Page, pages_digest, read_site
 
@@ -119,6 +120,7 @@ class State(TypedDict, total=False):
     opp_stats: dict[str, Any]
     job_result: dict[str, Any]
     preloaded: bool
+    quality: dict[str, Any]
 
 
 # ------------------------------------------------------------------ helpers
@@ -242,6 +244,16 @@ async def _pages_from_search(state: State, ch: RunChannel) -> list[Page]:
     return pages[:12]
 
 
+async def _emit_quality(ch: RunChannel, q: dict[str, Any]) -> None:
+    detail = ch_l(ch, f"{q['pages']} pagina's, {q['words']} woorden", f"{q['pages']} Seiten, {q['words']} Wörter")
+    if q["ok"]:
+        await ch.emit("fact", ch_l(ch, f"Informatiescore {q['score']}/100 ({detail}) — genoeg om mee te werken",
+                                   f"Informations-Score {q['score']}/100 ({detail}) – genug, um damit zu arbeiten"))
+    else:
+        await ch.emit("warn", ch_l(ch, f"Informatiescore {q['score']}/100 ({detail}) — te weinig op de website",
+                                   f"Informations-Score {q['score']}/100 ({detail}) – zu wenig auf der Website"))
+
+
 async def research_company(state: State, config: RunnableConfig) -> State:
     ch, llm = _ctx(config)
     await ch.step("company", "Bedrijf onderzoeken")
@@ -261,21 +273,24 @@ async def research_company(state: State, config: RunnableConfig) -> State:
     async def on_status(msg: str) -> None:
         await ch.emit("log", msg)
 
-    pages = await read_site(state["website"], settings.max_pages, on_page, on_status)
-    config["configurable"].setdefault("pages", []).extend(pages)
-    if not pages:
-        pages = await _pages_from_search(state, ch)
+    info: dict[str, Any] = {}
+    site_pages = await read_site(state["website"], settings.max_pages, on_page, on_status, info=info)
+    config["configurable"].setdefault("pages", []).extend(site_pages)
+    pages = site_pages or await _pages_from_search(state, ch)
+    lang = state.get("lang") or "nl"
     if not pages:
         await ch.emit("warn", "De website kon niet gelezen worden; ik werk verder met de beschikbare informatie.")
         profile = {"bedrijfsnaam": _company(state), "sector": "onbekend", "prijzen": [], "aanspreekvorm": "u"}
+        quality = assess_quality([], profile, info, lang)
+        await _emit_quality(ch, quality)
         await ch.step_done("Beperkte bedrijfsinformatie")
-        return {"pages": [], "profile": profile}
+        return {"pages": [], "profile": profile, "quality": quality}
 
     await ch.emit("log", f"{len(pages)} pagina's gelezen — bedrijfsprofiel opstellen…")
     t = time.monotonic()
     try:
         profile = await llm.json(
-            P.PROFILE.format(website=state["website"], pages=source("website", pages_digest(pages, 2500, 9000), 9500)),
+            P.PROFILE.format(website=state["website"], pages=source("website", pages_digest(pages, 2500, 22000), 22500)),
             max_tokens=900,
             fast=True,
         )
@@ -294,8 +309,11 @@ async def research_company(state: State, config: RunnableConfig) -> State:
     await ch.emit("fact", f"{len(prices)} prijs/prijzen gevonden op de website" if prices else "Geen prijzen op de website gevonden")
     if profile.get("toon"):
         await ch.emit("fact", f"Schrijfstijl: {profile['toon']} (aanspreekvorm: {profile.get('aanspreekvorm', 'u')})")
+    quality = assess_quality(site_pages, profile, info, lang)
+    await _emit_quality(ch, quality)
     await ch.step_done(f"Profiel van {name} klaar")
     return {
+        "quality": quality,
         "pages": [{"url": p.url, "title": p.title} for p in pages],
         "profile": profile,
     }
@@ -381,13 +399,20 @@ async def fetch_reviews(state: State, config: RunnableConfig) -> State:
     return {"reviews": reviews, "place": place}
 
 
+async def site_review(state: State, config: RunnableConfig) -> State:
+    ch, llm = _ctx(config)
+    c = config["configurable"]
+    ctx = Ctx(ch=ch, llm=llm, state=dict(state), pages=c.get("pages") or [], run_id=c.get("run_id") or "run")
+    return {"job_result": await site_review_job(ctx)}
+
+
 async def job(state: State, config: RunnableConfig) -> State:
     ch, llm = _ctx(config)
     c = config["configurable"]
     ctx = Ctx(ch=ch, llm=llm, state=dict(state), pages=c.get("pages") or [], run_id=c.get("run_id") or "run")
     out = await JOBS[state["task"]](ctx)
     if state["task"] == "profile":
-        PROFILES.put(ctx.run_id, state["website"], state.get("profile") or {}, ctx.pages)
+        PROFILES.put(ctx.run_id, state["website"], state.get("profile") or {}, ctx.pages, state.get("quality"))
     return {"job_result": out}
 
 
@@ -616,7 +641,7 @@ def after_review(state: State) -> str:
 async def finalize(state: State, config: RunnableConfig) -> State:
     ch, llm = _ctx(config)
     jr = state.get("job_result")
-    if state["task"] == "profile" and jr:
+    if jr and (state["task"] == "profile" or jr.get("no_roi")):
         await ch.emit("result", jr["result"]["title"], result=jr["result"])
         return {"result": jr["result"]}
     await ch.step("finalize", "Opleveren & besparing berekenen")
@@ -880,7 +905,13 @@ def route_after_intake(state: State) -> str:
     return "read_document" if state.get("has_upload") else "research_company"
 
 
+# demos that only make sense with a decent picture of the company (the others work on the visitor's own input)
+GATED = (set(JOBS) - {"profile"}) | {"opportunities"}
+
+
 def route_after_company(state: State) -> str:
+    if state["task"] in GATED and not (state.get("quality") or {}).get("ok", True):
+        return "site_review"
     if state["task"] in JOBS:
         return "job"
     return {"research": "research_competitors", "reviews": "fetch_reviews"}.get(state["task"], "analyze")
@@ -899,6 +930,7 @@ def build_graph():
     g = StateGraph(State)
     g.add_node("intake", intake)
     g.add_node("read_document", read_document)
+    g.add_node("site_review", site_review)
     g.add_node("research_company", research_company)
     g.add_node("research_competitors", research_competitors)
     g.add_node("fetch_reviews", fetch_reviews)
@@ -912,8 +944,10 @@ def build_graph():
     g.add_edge(START, "intake")
     g.add_conditional_edges("intake", route_after_intake, ["read_document", "research_company"])
     g.add_edge("read_document", "research_company")
-    g.add_conditional_edges("research_company", route_after_company, ["research_competitors", "fetch_reviews", "analyze", "job"])
+    g.add_conditional_edges("research_company", route_after_company,
+                            ["research_competitors", "fetch_reviews", "analyze", "job", "site_review"])
     g.add_edge("job", "finalize")
+    g.add_edge("site_review", "finalize")
     g.add_edge("research_competitors", "analyze")
     g.add_edge("fetch_reviews", "analyze")
     g.add_conditional_edges("analyze", route_after_analyze, ["fetch_opportunities", "execute"])

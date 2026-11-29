@@ -16,6 +16,22 @@ export type DemoInfo = {
 
 export type Recommendation = { id: string; score: number; title: string; pitch: string };
 
+export type Quality = {
+  ok: boolean;
+  score: number;
+  min_score: number;
+  pages: number;
+  words: number;
+  blocked: string | null;
+  checks: { key: string; ok: boolean; label: string }[];
+};
+
+export type SiteReview = {
+  summary: string;
+  good: string[];
+  improvements: { point: string; why: string; example: string }[];
+};
+
 export type ProfileData = {
   profile: {
     bedrijfsnaam?: string;
@@ -30,6 +46,8 @@ export type ProfileData = {
   summary: string;
   pages: { url: string; title: string }[];
   recommendations: Recommendation[];
+  quality?: Quality;
+  review?: SiteReview;
 };
 
 export async function loadCatalog(lang: string): Promise<DemoInfo[]> {
@@ -59,7 +77,7 @@ export type RunEvent = {
 };
 
 export type RunResult = {
-  kind: "email" | "quote" | "extraction" | "report" | "reviews" | "opportunities" | "profile" | "quote_doc" | "agent" | "campaign";
+  kind: "email" | "quote" | "extraction" | "report" | "reviews" | "opportunities" | "profile" | "quote_doc" | "agent" | "campaign" | "site_review";
   title: string;
   markdown: string;
   copy_text?: string;

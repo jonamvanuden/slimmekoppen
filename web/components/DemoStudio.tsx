@@ -212,21 +212,25 @@ export default function DemoStudio() {
   const services = (Array.isArray(rawServices) ? rawServices : []).filter((d): d is string => typeof d === "string");
   const where = [profile?.profile.sector, profile?.profile.plaats].filter((x): x is string => typeof x === "string" && !!x && x !== "onbekend");
 
-  const stage: "site" | "profiling" | "pick" | "input" | "run" = demoRun.run
+  /** Too little on the website: a scan with what's missing, and no demos. */
+  const thin = !!profile && profile.quality?.ok === false;
+  const stage: "site" | "profiling" | "review" | "pick" | "input" | "run" = demoRun.run
     ? "run"
     : picked
       ? "input"
       : profile && pr?.status === "done"
-        ? "pick"
+        ? thin
+          ? "review"
+          : "pick"
         : pr
           ? "profiling"
           : "site";
-  const stepNo = stage === "site" || stage === "profiling" ? 1 : stage === "run" ? 3 : 2;
+  const stepNo = stage === "site" || stage === "profiling" || stage === "review" ? 1 : stage === "run" ? 3 : 2;
 
   const scrollTop = () => requestAnimationFrame(() => rootRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
 
   useEffect(() => {
-    if (stage === "pick") scrollTop();
+    if (stage === "pick" || stage === "review") scrollTop();
   }, [stage]);
 
   /** Name of the colleague doing the work, for skins that have one. */
@@ -321,8 +325,8 @@ export default function DemoStudio() {
     <div className="studio wizard" ref={rootRef}>
       <ol className="wiz-steps" aria-label="Demo">
         {[t.w_s1, t.w_s2, t.w_s3].map((label, i) => (
-          <li key={label} className={i + 1 < stepNo ? "done" : i + 1 === stepNo ? "on" : ""}>
-            <span className="wiz-num">{i + 1 < stepNo ? <Check size={14} /> : i + 1}</span>
+          <li key={label} className={i + 1 < stepNo || (stage === "review" && i === 0) ? "done" : i + 1 === stepNo && stage !== "review" ? "on" : ""}>
+            <span className="wiz-num">{i + 1 < stepNo || (stage === "review" && i === 0) ? <Check size={14} /> : i + 1}</span>
             <span>{label}</span>
           </li>
         ))}
@@ -383,6 +387,11 @@ export default function DemoStudio() {
         </>
       )}
 
+      {/* ---------------- website too thin: scan + improvements, no next step */}
+      {stage === "review" && profile && (
+        <SiteReviewCard company={company} profile={profile} onRetry={otherCompany} />
+      )}
+
       {/* ---------------- company profile (steps 2 and 3) */}
       {profile && pr && (stage === "pick" || stage === "input" || stage === "run") && (
         <div className={`card profile-card ${stage === "run" ? "compact" : ""}`}>
@@ -394,7 +403,8 @@ export default function DemoStudio() {
               {(profile.pages ?? []).length > 0 && (
                 <>
                   {where.length > 0 && " · "}
-                  {fmt(t.w_pages, { n: (profile.pages ?? []).length })}{" "}
+                  {fmt(t.w_pages, { n: (profile.pages ?? []).length })}
+                  {profile.quality ? ` · ${fmt(t.w_score, { n: profile.quality.score })}` : ""}{" "}
                   <button type="button" className="link-btn" onClick={() => setShowPages((v) => !v)}>
                     {t.w_show_pages}
                   </button>
@@ -581,6 +591,77 @@ export default function DemoStudio() {
           onOther={otherDemo}
         />
       )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ website scan (too little to work with)
+
+function SiteReviewCard({ company, profile, onRetry }: { company: string; profile: ProfileData; onRetry: () => void }) {
+  const t = useT();
+  const q = profile.quality!;
+  const r = profile.review ?? { summary: profile.summary, good: [], improvements: [] };
+  return (
+    <div className="card site-review">
+      <div className="sr-head">
+        <div>
+          <span className="result-kind">{t.sr_label}</span>
+          <h3>{company}</h3>
+          <p className="muted small">
+            {fmt(t.sr_read, { pages: q.pages, words: q.words })}
+            {q.blocked ? ` · ${fmt(t.sr_blocked, { code: q.blocked })}` : ""}
+          </p>
+        </div>
+        <div className="sr-score" aria-label={`${t.sr_score} ${q.score}/100`}>
+          <strong>{q.score}</strong>
+          <span>/100</span>
+          <small>{t.sr_score}</small>
+        </div>
+      </div>
+      <p className="sr-verdict">{t.sr_verdict}</p>
+      {r.summary && <p>{r.summary}</p>}
+      <div className="sr-grid">
+        <div>
+          <h4>{t.sr_missing}</h4>
+          <ol className="sr-improvements">
+            {r.improvements.map((x, i) => (
+              <li key={i}>
+                <strong>{x.point}</strong>
+                {x.why && <span>{x.why}</span>}
+                {x.example && (
+                  <em>
+                    {t.sr_example}: {x.example}
+                  </em>
+                )}
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div>
+          <h4>{t.sr_checks}</h4>
+          <ul className="sr-checks">
+            {q.checks.map((c) => (
+              <li key={c.key} className={c.ok ? "ok" : "no"}>
+                <span aria-hidden>{c.ok ? "✓" : "✗"}</span> {c.label}
+              </li>
+            ))}
+          </ul>
+          {r.good.length > 0 && (
+            <>
+              <h4>{t.sr_good}</h4>
+              <ul className="sr-good">
+                {r.good.map((g) => (
+                  <li key={g}>{g}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      </div>
+      <p className="muted small">{t.sr_after}</p>
+      <button type="button" className="link-btn pc-other-company" onClick={onRetry}>
+        <Refresh size={15} /> {t.sr_retry}
+      </button>
     </div>
   );
 }

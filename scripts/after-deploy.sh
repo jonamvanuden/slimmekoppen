@@ -51,6 +51,7 @@ elif [ "$(envget ADMIN_PASSWORD | tr -d '\r\n' | wc -c)" -lt 8 ]; then
 fi
 # the one-click wizard uses one run for step 1 plus one per demo: the old limit of 5/hour is too tight
 case "$(envget RUNS_PER_IP_PER_HOUR)" in 1|2|3|4|5|6|7|8|9|10) envset RUNS_PER_IP_PER_HOUR 20; echo "ℹ️  RUNS_PER_IP_PER_HOUR raised to 20 for the demo wizard" ;; esac
+case "$(envget MAX_PAGES)" in 1|2|3|4|5) envset MAX_PAGES 30; echo "ℹ️  MAX_PAGES raised to 30 (step 1 reads up to 30 pages per website)" ;; esac
 case "$(envget ADMIN_TOKEN)" in ''|CHANGE_ME*) envset ADMIN_TOKEN "$(rand)" ;; esac
 
 # the web app needs the login, the internal admin secret and where the agent lives

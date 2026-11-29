@@ -8,7 +8,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
-from typing import Awaitable, Callable
+from typing import Any, Awaitable, Callable
 from urllib.parse import urljoin, urldefrag, urlparse
 
 import httpx
@@ -199,15 +199,18 @@ async def read_site(
     on_page: OnPage | None = None,
     on_status: OnStatus | None = None,
     budget_s: float = 30,
+    info: dict[str, Any] | None = None,
 ) -> list[Page]:
-    """Homepage + the most informative internal pages, fast.
+    """Homepage + the most informative internal pages (up to `max_pages`), fast.
 
-    Plain HTTP first (≈1 s per page, subpages in parallel). The headless browser (Crawl4AI) is only
-    used when the homepage turns out to be a JavaScript app. Never raises; returns what it could read
-    within `budget_s` seconds.
+    Plain HTTP first (≈1 s per page, 8 at a time), following links two levels deep when the homepage alone
+    doesn't link to enough pages. The headless browser (Crawl4AI) is only used when the homepage turns out
+    to be a JavaScript app (then at most 3 pages at a time). Never raises; returns what it could read within
+    `budget_s` seconds. `info` (optional) receives diagnostics: {"blocked": "HTTP 403" | None, "browser": bool}.
     """
     t0 = time.monotonic()
     left = lambda: max(3.0, budget_s - (time.monotonic() - t0))  # noqa: E731
+    info = info if info is not None else {}
 
     async def browser(url: str, timeout: float) -> Page | None:
         try:
@@ -226,6 +229,8 @@ async def read_site(
         why: list[str] = []
         home = await _fetch_httpx(client, start_url, why)
         js_site = home is None or len(home.text) < THIN
+        info["blocked"] = why[0] if why else None
+        info["browser"] = js_site
         if js_site:
             log.info("read_site %s: plain HTTP gave %s", start_url, why or f"{len(home.text) if home else 0} chars")
             if on_status:
@@ -242,35 +247,46 @@ async def read_site(
         if on_page:
             await on_page(home)
 
-        links = pick_links(home.url, home.links, max_pages - 1)
-        if not links:
-            return pages
+        gate = asyncio.Semaphore(3 if js_site else 8)  # be polite to small business servers
 
         async def one(url: str) -> Page | None:
-            page = await _fetch_httpx(client, url)
-            if js_site and (page is None or len(page.text) < THIN):
-                page = await browser(url, min(15.0, left()))
+            async with gate:
+                page = await _fetch_httpx(client, url)
+                if js_site and (page is None or len(page.text) < THIN):
+                    page = await browser(url, min(15.0, left()))
             if page and len(page.text) > 150 and on_page:
                 await on_page(page)
             return page
 
-        tasks = [asyncio.create_task(one(u)) for u in links]
-        done, pending = await asyncio.wait(tasks, timeout=left())
-        for t in pending:  # out of time: go on with what we have
-            t.cancel()
-        by_url = {u: t for u, t in zip(links, tasks)}
-        for u in links:  # keep priority order
-            t = by_url[u]
-            if t in done and not t.cancelled() and t.exception() is None:
-                page = t.result()
-                if page and len(page.text) > 150:
-                    pages.append(page)
+        seen = {home.url.rstrip("/"), start_url.rstrip("/")}
+        frontier = home.links
+        for _level in range(2):  # homepage links first, then links found on those pages
+            room = max_pages - len(pages)
+            links = [u for u in pick_links(home.url, frontier, room + len(seen)) if u not in seen][:room]
+            if not links or time.monotonic() - t0 > budget_s - 2:
+                break
+            seen.update(links)
+            tasks = [asyncio.create_task(one(u)) for u in links]
+            done, pending = await asyncio.wait(tasks, timeout=left())
+            for t in pending:  # out of time: go on with what we have
+                t.cancel()
+            frontier = []
+            for t in tasks:  # keep priority order
+                if t in done and not t.cancelled() and t.exception() is None:
+                    page = t.result()
+                    if page and len(page.text) > 150:
+                        pages.append(page)
+                        frontier.extend(urljoin(page.url, h) for h in page.links)  # relative to the page they're on
+            if pending:
+                break
     log.info("read_site %s: %d pages in %.1fs (browser=%s)", start_url, len(pages), time.monotonic() - t0, js_site)
     return pages
 
 
 def pages_digest(pages: list[Page], per_page: int = 3500, total: int = 14000) -> str:
+    """Text of the pages for a prompt. With many pages every page gets a fair share instead of the first few taking it all."""
     out, used = [], 0
+    per_page = max(600, min(per_page, total // max(1, len(pages)) - 60))
     for p in pages:
         chunk = f"## {p.title or p.url}\nURL: {p.url}\n{p.text[:per_page]}"
         if used + len(chunk) > total:

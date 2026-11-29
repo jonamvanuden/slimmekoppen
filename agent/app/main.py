@@ -83,7 +83,9 @@ async def create_run(request: Request) -> JSONResponse:
             old = await app.store.get_run(profile_id)
             data = ((old or {}).get("result") or {}).get("data") or {}
             if old and data.get("profile"):
-                pre = {"website": old["website"], "profile": data["profile"], "pages": []}
+                pre = {"website": old["website"], "profile": data["profile"], "pages": [], "quality": data.get("quality")}
+        if pre and not (pre.get("quality") or {}).get("ok", True):
+            return E("Op deze website staat te weinig informatie voor een demo. Bekijk de verbeterpunten uit de websitescan.")
     try:
         website = normalize_website(str(form.get("website") or (pre or {}).get("website") or ""))
         await assert_public_host(website)

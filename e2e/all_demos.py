@@ -132,6 +132,12 @@ async def main() -> int:
             return 1
         data = result["data"]
         p = data["profile"]
+        q = data.get("quality") or {}
+        print(f"\n■ informatiescore {q.get('score')}/100 · {q.get('pages')} pagina's · {q.get('words')} woorden · ok={q.get('ok')}")
+        if not q.get("ok", True):
+            print("  website too thin → website scan instead of demos:\n" + preview(result, 30))
+            print(f"\n{SITE} has too little information for demos — pick another site (DEMO_SITE / demo_site input).")
+            return 1
         print(f"\n■ step 1 in {round(time.time() - t0)}s — {p.get('bedrijfsnaam')} · {p.get('sector')} · {p.get('plaats')} · {len(data['pages'])} pagina's")
         print(f"    {data.get('summary', '')[:300]}")
         for r in data["recommendations"]:

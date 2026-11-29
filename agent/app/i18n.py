@@ -163,6 +163,8 @@ def translate(lang: str, msg: str) -> str:
 API = {
     "de": {
         "Kies een taak.": "Bitte wählen Sie eine Aufgabe.",
+        "Op deze website staat te weinig informatie voor een demo. Bekijk de verbeterpunten uit de websitescan.":
+            "Auf dieser Website stehen zu wenige Informationen für eine Demo. Sehen Sie sich die Verbesserungspunkte aus dem Website-Check an.",
         "Plak een bericht, beschrijf de taak of upload een document.": "Fügen Sie eine Nachricht ein, beschreiben Sie die Aufgabe oder laden Sie ein Dokument hoch.",
         "Vul het adres van je website in.": "Bitte geben Sie die Adresse Ihrer Website ein.",
         "Dat lijkt geen geldig website-adres.": "Das scheint keine gültige Website-Adresse zu sein.",

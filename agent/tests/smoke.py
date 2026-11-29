@@ -156,10 +156,16 @@ class FakeLLM:
             return j
         if "bedrijfsprofiel op" in prompt:
             return {"bedrijfsnaam": "Installatiebedrijf De Vries", "sector": "installatiebedrijf", "plaats": "Zwolle",
+                    "omschrijving": "Installateur uit Zwolle voor cv-ketels, warmtepompen en onderhoud bij particulieren.",
+                    "contact": {"telefoon": "038-1234567", "email": None, "adres": None},
                     "diensten": ["cv-ketels", "warmtepompen", "onderhoud"], "aanspreekvorm": "je",
                     "toon": "informeel en behulpzaam",
                     "prijzen": [{"omschrijving": "Onderhoud cv-ketel", "prijs": "€ 95", "eenheid": "beurt", "bron_url": "x"}],
                     "zoektermen_concurrenten": ["installatiebedrijf Zwolle"]}
+        if "nuchtere webadviseur" in prompt:
+            return {"samenvatting": "De website zegt alleen 'welkom'.", "sterk": [],
+                    "verbeterpunten": [{"punt": "Zet je diensten op een rij", "waarom": "Nu is niet te zien wat je doet.", "voorbeeld": "Cv-ketels · Warmtepompen"},
+                                       {"punt": "Contactgegevens", "waarom": "Klanten kunnen je niet bereiken.", "voorbeeld": "Bel 038-…"}]}
         if "kwaliteitscontroleur" in prompt:
             self.reviews += 1
             return {"score": 5 if self.reviews == 1 else 9, "goed": ["Alle vragen beantwoord"],
@@ -211,8 +217,13 @@ class FakeLLM:
         pass
 
 
-async def fake_read_site(url, max_pages=5, on_page=None, on_status=None, budget_s=30):
-    pages = [Page(url, "Home – De Vries", "Wij installeren cv-ketels. " * 40), Page(url + "prijzen", "Prijzen", "Onderhoud € 95 " * 30)]
+async def fake_read_site(url, max_pages=5, on_page=None, on_status=None, budget_s=30, info=None):
+    if "dun." in url:  # a website with next to nothing on it
+        pages = [Page(url, "Welkom", "Welkom op onze website. Binnenkort meer.")]
+        if info is not None:
+            info.update(blocked=None, browser=False)
+        return pages
+    pages = [Page(url, "Home – De Vries", "Wij installeren cv-ketels. " * 100), Page(url + "prijzen", "Prijzen", "Onderhoud € 95 " * 30)]
     for p in pages[:max_pages]:
         if on_page:
             await on_page(p)
@@ -257,7 +268,7 @@ async def fake_web_search(query, lang="nl", *, news=False, freshness=None, count
     return [Hit(f"Resultaat {query}", f"https://voorbeeld-{abs(hash(query)) % 1000}.nl/{'n' if news else 'w'}", "snippet", "2 dagen")]
 
 
-async def fake_read_site2(url, max_pages=5, on_page=None, on_status=None, budget_s=30):
+async def fake_read_site2(url, max_pages=5, on_page=None, on_status=None, budget_s=30, info=None):
     pages = [Page(url, "Pagina " + url, "Wij doen installaties in Overijssel. Onderhoud kost € 95 per beurt. " * 30),
              Page(url.rstrip("/") + "/contact", "Contact", "Bel 038-1234567 of mail info@devries.nl. Wij werken in heel Overijssel. " * 20)]
     for p in pages[:max_pages]:
@@ -294,7 +305,8 @@ G.document_to_text = fake_doc
 
 
 # ------------------------------------------------------------- graph-level tests
-async def run_graph(task: str, text: str = "", upload=None, lang: str = "nl", extra: dict | None = None):
+async def run_graph(task: str, text: str = "", upload=None, lang: str = "nl", extra: dict | None = None,
+                    website: str = "https://devries.nl/"):
     from app.events import Channels
     from app.runner import Runner
     from app.store import MemoryStore
@@ -303,9 +315,9 @@ async def run_graph(task: str, text: str = "", upload=None, lang: str = "nl", ex
     channels = Channels(store)
     runner = Runner(store, channels, FakeLLM(), G.build_graph())
     rid = uuid.uuid4().hex
-    await store.create_run({"id": rid, "task": task, "website": "https://devries.nl/"})
+    await store.create_run({"id": rid, "task": task, "website": website})
     ch = channels.create(rid, lang)
-    runner.start(rid, {"task": task, "website": "https://devries.nl/", "user_text": text,
+    runner.start(rid, {"task": task, "website": website, "user_text": text,
                        "doc_name": upload[0] if upload else "", "lang": lang, **(extra or {})}, upload)
     events = [e async for e in ch.subscribe()]
     return events, await store.get_run(rid)
@@ -381,7 +393,23 @@ async def graph_tests() -> None:
     from app.catalog import DEMOS
     assert {r["id"] for r in recs} == {d["id"] for d in DEMOS} and recs[0]["id"] == "opportunities", [r["id"] for r in recs][:4]
     assert not any(e["kind"] == "roi" for e in ev)
-    print(f"✓ step 1: profile + {len(recs)} recommendations (unknown ids dropped)")
+    assert res["data"]["quality"]["ok"] and res["data"]["quality"]["score"] >= 50, res["data"]["quality"]
+    print(f"✓ step 1: profile + {len(recs)} recommendations (unknown ids dropped), informatiescore {res['data']['quality']['score']}")
+
+    # ---- a website with next to nothing on it: no recommendations, only a website scan
+    ev, run = await run_graph("profile", website="https://dun.nl/")
+    assert ev[-1]["kind"] == "done", ev[-1]
+    d = run["result"]["data"]
+    assert run["result"]["kind"] == "profile" and not d["quality"]["ok"] and d["recommendations"] == [], d["quality"]
+    assert d["review"]["improvements"] and "Websitescan" in run["result"]["markdown"], d["review"]
+    assert any(e["kind"] == "warn" and "Informatiescore" in e["message"] for e in ev)
+    ev, run = await run_graph("competitors", website="https://dun.nl/")  # a demo asked directly for a thin site
+    assert run["result"]["kind"] == "site_review" and run["roi"] is None, run["result"]["kind"]
+    ev, run = await run_graph("inquiry", "Wat kost onderhoud?", website="https://dun.nl/")  # own input: not gated
+    assert run["result"]["kind"] == "email", run["result"]["kind"]
+    ev, run = await run_graph("profile", website="https://dun.nl/", lang="de")
+    assert "Website-Check" in run["result"]["markdown"] and any("Informations-Score" in e["message"] for e in ev)
+    print("✓ thin website: no demos, a website scan instead (NL + DE); demos on own input still work")
     profile = run["result"]["data"]["profile"]
     pages = [Page("https://devries.nl/", "Home", "Wij installeren warmtepompen in Overijssel. " * 40)]
     expect = {"hidden_revenue": "Iemand zoekt installateur", "quote_factory": "Onderhoud cv-ketel", "competitors": "Drie manieren",
@@ -535,6 +563,13 @@ def http_test() -> None:
                                  headers={"Content-Type": "application/json"})
     reply = json.loads(urllib.request.urlopen(ask).read())
     assert "[1]" in reply["answer"] and reply["sources"], reply
+    thin = post_run({"task": "profile", "website": "dun.nl"})
+    assert wait_done(thin["run_id"])["kind"] == "done"
+    try:
+        post_run({"task": "competitors", "profile_id": thin["run_id"]})
+        raise AssertionError("demo on a thin website accepted")
+    except urllib.error.HTTPError as e:
+        assert e.code == 400 and "websitescan" in e.read().decode()
     doc_req = None
     try:
         post_run({"task": "document", "profile_id": prof["run_id"]})
@@ -623,7 +658,9 @@ def read_site_test() -> None:
     site = {
         "/": f"<html><title>Home</title><body><p>{filler}</p><a href='/prijzen'>Prijzen</a><a href='/over-ons'>Over</a><a href='/blog/2024/05/x'>b</a></body></html>",
         "/prijzen": f"<html><title>Prijzen</title><body><p>Onderhoud € 95. {filler}</p></body></html>",
-        "/over-ons": f"<html><title>Over ons</title><body><p>{filler}</p></body></html>",
+        "/over-ons": f"<html><title>Over ons</title><body><p>{filler}</p><a href='diensten'>D</a><a href='/contact'>C</a><a href='/'>H</a></body></html>",
+        "/diensten": f"<html><title>Diensten</title><body><p>{filler}</p></body></html>",
+        "/contact": f"<html><title>Contact</title><body><p>{filler}</p></body></html>",
     }
 
     class H(http.server.BaseHTTPRequestHandler):
@@ -651,14 +688,19 @@ def read_site_test() -> None:
             seen.append(p.title)
 
         t = time.monotonic()
-        pages = await web.read_site(f"http://127.0.0.1:{port}/", 5, on_page)
-        return pages, seen, time.monotonic() - t
+        info: dict = {}
+        pages = await web.read_site(f"http://127.0.0.1:{port}/", 30, on_page, info=info)
+        dt = time.monotonic() - t
+        capped = await web.read_site(f"http://127.0.0.1:{port}/", 4)
+        return pages, seen, dt, info, capped
 
-    pages, seen, dt = asyncio.run(go())
+    pages, seen, dt, info, capped = asyncio.run(go())
     srv.shutdown()
-    assert [p.title for p in pages] == ["Home", "Prijzen", "Over ons"], [p.title for p in pages]
+    titles = [p.title for p in pages]
+    assert titles[:3] == ["Home", "Prijzen", "Over ons"] and set(titles[3:]) == {"Diensten", "Contact"}, titles
+    assert len(capped) == 4 and info == {"blocked": None, "browser": False}, (len(capped), info)
     assert dt < 3, dt  # plain HTTP + parallel subpages, no browser
-    print(f"✓ read_site — {len(pages)} pages in {dt:.1f}s without a browser")
+    print(f"✓ read_site — {len(pages)} pages over two link levels in {dt:.1f}s without a browser; max_pages respected")
 
 
 if __name__ == "__main__":
