@@ -94,7 +94,7 @@ export default function AgentChat({ data, company }: { data: AgentData; company:
           </div>
         ))}
         {busy && (
-          <div className="ac-msg ac-bot">
+          <div className="ac-msg ac-pending">
             <span className="ac-who">{company}</span>
             <div className="ac-bubble ac-typing">
               <i />

@@ -147,14 +147,14 @@ Profiel:
 Catalogus:
 {catalogus}
 
-Geef JSON:
+Geef JSON (kort houden):
 {{
-  "samenvatting": str,      // 2 zinnen: wat doet dit bedrijf, voor wie, en waar zit de grootste winst met een digitale medewerker
-  "aanbevelingen": [{{"id": str, "score": number, "titel": str, "pitch": str}}]
+  "samenvatting": str,                 // 2 zinnen: wat doet dit bedrijf, voor wie, en waar zit de grootste winst met een digitale medewerker
+  "scores": {{"<demo-id>": number}},    // ALLE demo-id's, 0-100 relevantie voor dit bedrijf; minstens 3 boven 80
+  "top": [{{"id": str, "titel": str, "pitch": str}}]   // alleen de 6 hoogst scorende
 }}
-- score 0-100 (relevantie voor dit bedrijf). Minstens 3 demo's boven 80.
 - titel: korte, persoonlijke titel (max 7 woorden), bv. "Vind schoolbesturen die nu glazenwassers zoeken".
-- pitch: 1 zin, specifiek voor dit bedrijf (noem hun diensten, regio of klanten). Geen beloftes over resultaten."""
+- pitch: 1 zin (max 22 woorden), specifiek voor dit bedrijf (noem hun diensten, regio of klanten). Geen beloftes over resultaten."""
 
 
 async def profile_job(ctx: Ctx) -> dict[str, Any]:
@@ -163,14 +163,19 @@ async def profile_job(ctx: Ctx) -> dict[str, Any]:
                   "Prüfen, welche digitalen Mitarbeiter diesem Unternehmen am meisten bringen…")
     try:
         data = await ctx.llm.json(RECOMMEND.format(bedrijf=ctx.company, profiel=ctx.profile_json(), catalogus=llm_catalog()),
-                                  max_tokens=1800, fast=True)
+                                  max_tokens=1100, fast=True)
     except LLMError:
         data = {}
-    recs = {}
-    for r in data.get("aanbevelingen") or []:
-        if isinstance(r, dict) and r.get("id") in BY_ID and r["id"] not in recs:
-            recs[r["id"]] = {"id": r["id"], "score": int(_num(r.get("score")) or 50),
-                             "title": str(r.get("titel") or "")[:90], "pitch": str(r.get("pitch") or "")[:260]}
+    recs: dict[str, dict[str, Any]] = {}
+    scores = data.get("scores") if isinstance(data.get("scores"), dict) else {}
+    for i, v in scores.items():
+        if i in BY_ID:
+            recs[i] = {"id": i, "score": int(_num(v) or 50), "title": "", "pitch": ""}
+    for r in (data.get("top") or []) + (data.get("aanbevelingen") or []):  # "aanbevelingen": older answer format
+        if isinstance(r, dict) and r.get("id") in BY_ID:
+            rec = recs.setdefault(r["id"], {"id": r["id"], "score": int(_num(r.get("score")) or 75), "title": "", "pitch": ""})
+            rec["title"] = rec["title"] or str(r.get("titel") or "")[:90]
+            rec["pitch"] = rec["pitch"] or str(r.get("pitch") or "")[:260]
     for i, d in enumerate(BY_ID):  # anything the model skipped still shows, lower down
         recs.setdefault(d, {"id": d, "score": 40 - i, "title": "", "pitch": ""})
     ordered = sorted(recs.values(), key=lambda r: -r["score"])

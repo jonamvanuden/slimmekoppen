@@ -207,7 +207,10 @@ export default function DemoStudio() {
 
   const pr = profileRun.run;
   const profile = pr?.result?.kind === "profile" ? (pr.result.data as ProfileData) : null;
-  const company = profile?.profile.bedrijfsnaam || (pr ? host(pr.site) : "");
+  const company = (typeof profile?.profile.bedrijfsnaam === "string" && profile.profile.bedrijfsnaam) || (pr ? host(pr.site) : "");
+  const rawServices: unknown = profile?.profile.diensten;
+  const services = (Array.isArray(rawServices) ? rawServices : []).filter((d): d is string => typeof d === "string");
+  const where = [profile?.profile.sector, profile?.profile.plaats].filter((x): x is string => typeof x === "string" && !!x && x !== "onbekend");
 
   const stage: "site" | "profiling" | "pick" | "input" | "run" = demoRun.run
     ? "run"
@@ -387,11 +390,11 @@ export default function DemoStudio() {
             <span className="result-kind">{t.w_profile_label}</span>
             <h3>{company}</h3>
             <p className="pc-meta muted">
-              {[profile.profile.sector, profile.profile.plaats].filter(Boolean).join(" · ")}
-              {profile.pages.length > 0 && (
+              {where.join(" · ")}
+              {(profile.pages ?? []).length > 0 && (
                 <>
-                  {" · "}
-                  {fmt(t.w_pages, { n: profile.pages.length })}{" "}
+                  {where.length > 0 && " · "}
+                  {fmt(t.w_pages, { n: (profile.pages ?? []).length })}{" "}
                   <button type="button" className="link-btn" onClick={() => setShowPages((v) => !v)}>
                     {t.w_show_pages}
                   </button>
@@ -399,16 +402,16 @@ export default function DemoStudio() {
               )}
             </p>
             {stage !== "run" && profile.summary && <p className="pc-summary">{profile.summary}</p>}
-            {stage !== "run" && (profile.profile.diensten ?? []).length > 0 && (
+            {stage !== "run" && services.length > 0 && (
               <ul className="pc-chips">
-                {(profile.profile.diensten ?? []).slice(0, 8).map((d) => (
+                {services.slice(0, 8).map((d) => (
                   <li key={d}>{d}</li>
                 ))}
               </ul>
             )}
             {showPages && (
               <ul className="pc-pages">
-                {profile.pages.map((p) => (
+                {(profile.pages ?? []).map((p) => (
                   <li key={p.url}>
                     <a href={p.url} target="_blank" rel="noopener noreferrer nofollow">
                       {p.title || p.url}
@@ -420,12 +423,12 @@ export default function DemoStudio() {
           </div>
           <div className="pc-actions">
             {stage !== "pick" && (
-              <button type="button" className="btn btn-outline btn-sm" onClick={otherDemo}>
+              <button type="button" className="btn btn-outline btn-sm pc-other-demo" onClick={otherDemo}>
                 {stage === "input" ? t.w_back : t.w_other_demo}
               </button>
             )}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={otherCompany}>
-              <Refresh /> {t.w_other_company}
+            <button type="button" className="link-btn pc-other-company" onClick={otherCompany}>
+              <Refresh size={15} /> {t.w_other_company}
             </button>
           </div>
         </div>
@@ -486,7 +489,7 @@ export default function DemoStudio() {
           </div>
           {ranked.length > SHOW_FIRST && (
             <div className="again">
-              <button type="button" className="btn btn-ghost" onClick={() => setShowAll((v) => !v)}>
+              <button type="button" className="btn btn-outline wiz-show-all" onClick={() => setShowAll((v) => !v)}>
                 {showAll ? t.w_less : fmt(t.w_more, { n: ranked.length })}
               </button>
             </div>

@@ -211,7 +211,7 @@ async def analyze(page: Page, site: str) -> str:
     await page.locator(".wiz-site .btn-primary").click()
     await expect(page.locator(".console-log li").first).to_be_visible(timeout=20000)
     ok("step 1: live log streams")
-    await expect(page.locator(".demo-card").first).to_be_visible(timeout=150000)
+    await expect(page.locator(".demo-card").first).to_be_visible(timeout=210000)
     name = await page.locator(".profile-card h3").inner_text()
     cards = await page.locator(".demo-card").count()
     top = await page.locator(".demo-card.top .demo-main strong").all_inner_texts()
@@ -223,12 +223,12 @@ async def pick(page: Page, demo: str) -> None:
     """Wizard step 2: start one demo (opens 'show all' when it isn't among the first cards)."""
     card = page.locator(f'.demo-card[data-demo="{demo}"]')
     if not await card.count():
-        await page.locator(".wiz-pick .again .btn").click()
+        await page.locator(".wiz-show-all").click()
     await card.locator(".demo-main").click()
 
 
 async def back_to_demos(page: Page) -> None:
-    await page.locator(".pc-actions .btn-outline").click()
+    await page.locator(".pc-other-demo").click()
     await expect(page.locator(".demo-card").first).to_be_visible(timeout=10000)
 
 
@@ -241,6 +241,12 @@ async def finished(page: Page, timeout: int = 240000) -> str:
 async def run_failed(page: Page, host: str, what: str, e: Exception) -> None:
     err = await page.locator(".run-error").last.inner_text() if await page.locator(".run-error").count() else ""
     fail(host, f"{what}: {err or str(e).splitlines()[0]}")
+    try:  # show where it got stuck
+        lines = (await page.locator(".console-log").last.inner_text(timeout=2000)).splitlines()
+        for line in lines[-14:]:
+            print("      | " + line.strip())
+    except Exception:  # noqa: BLE001
+        pass
 
 
 async def demo_run(browser) -> None:
@@ -273,7 +279,7 @@ async def demo_run(browser) -> None:
         await back_to_demos(page)
         await pick(page, "own_agent")
         await expect(page.locator(".agent-chat")).to_be_visible(timeout=240000)
-        before = await page.locator(".ac-bot").count()
+        before = await page.locator(".ac-bot").count()  # (the typing indicator is .ac-pending)
         await page.locator(".ac-form input").fill("Doen jullie ook glasbewassing?")
         await page.locator(".ac-form button").click()
         await expect(page.locator(".ac-bot")).to_have_count(before + 1, timeout=60000)

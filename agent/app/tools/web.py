@@ -106,13 +106,31 @@ def html_to_page(url: str, html: str) -> Page:
     return Page(url=url, title=p.title.strip(), text=text, links=p.links)
 
 
-async def _fetch_httpx(client: httpx.AsyncClient, url: str) -> Page | None:
+async def _fetch_httpx(client: httpx.AsyncClient, url: str, why: list[str] | None = None) -> Page | None:
     try:
-        r = await client.get(url)
-        if r.status_code >= 400 or "html" not in r.headers.get("content-type", ""):
+        try:
+            r = await client.get(url)
+        except httpx.ConnectError as e:
+            if "CERTIFICATE_VERIFY_FAILED" not in str(e):
+                raise
+            # many small business sites serve an incomplete certificate chain: browsers cope, Python doesn't.
+            # We only read public text here, so retry once without verification.
+            log.info("incomplete TLS chain for %s, retrying unverified", url)
+            async with httpx.AsyncClient(headers=client.headers, follow_redirects=True, timeout=client.timeout, verify=False) as c2:
+                r = await c2.get(url)
+        if r.status_code >= 400:
+            if why is not None:
+                why.append(f"HTTP {r.status_code}")
+            return None
+        if "html" not in r.headers.get("content-type", ""):
+            if why is not None:
+                why.append(r.headers.get("content-type", "geen html"))
             return None
         return html_to_page(str(r.url), r.text[:800_000])
-    except httpx.HTTPError:
+    except httpx.HTTPError as e:
+        if why is not None:
+            why.append(type(e).__name__)
+        log.info("fetch %s failed: %r", url, e)
         return None
 
 
@@ -205,11 +223,16 @@ async def read_site(
         follow_redirects=True,
         timeout=httpx.Timeout(8.0, connect=5.0),
     ) as client:
-        home = await _fetch_httpx(client, start_url)
+        why: list[str] = []
+        home = await _fetch_httpx(client, start_url, why)
         js_site = home is None or len(home.text) < THIN
         if js_site:
+            log.info("read_site %s: plain HTTP gave %s", start_url, why or f"{len(home.text) if home else 0} chars")
             if on_status:
-                await on_status("Website wordt met JavaScript opgebouwd — openen in een echte browser…")
+                await on_status(
+                    f"Website antwoordt niet gewoon ({why[0]}) — openen in een echte browser…" if why
+                    else "Website wordt met JavaScript opgebouwd — openen in een echte browser…"
+                )
             rendered = await browser(start_url, min(25.0, left()))
             if rendered:
                 home = rendered

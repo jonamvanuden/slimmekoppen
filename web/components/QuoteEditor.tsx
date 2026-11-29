@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { eur, fmt, LOCALE } from "@/lib/i18n";
+import { fmt, LOCALE, type Lang } from "@/lib/i18n";
 import { Download } from "./icons";
 import { useLang, useT } from "./SkinProvider";
 
@@ -21,6 +21,9 @@ export type QuoteData = {
   number: string;
   date: string;
 };
+
+const eur = (n: number, lang: Lang) =>
+  new Intl.NumberFormat(LOCALE[lang], { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
 
 const num = (v: string) => {
   const n = parseFloat(v.replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));

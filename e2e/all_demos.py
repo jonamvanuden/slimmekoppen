@@ -58,7 +58,7 @@ async def follow(c: httpx.AsyncClient, run_id: str) -> tuple[str, dict, list[dic
 
 async def start(c: httpx.AsyncClient, task: str, **form: str) -> str:
     r = await c.post(f"{AGENT}/runs", data={"task": task, "lang": LANG, "utm": json.dumps({"source": "all_demos"}), **form})
-    if r.status_code != 200:
+    if r.status_code >= 300:
         raise RuntimeError(f"start {task}: HTTP {r.status_code} {r.text[:200]}")
     return r.json()["run_id"]
 

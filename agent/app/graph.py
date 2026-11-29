@@ -29,7 +29,7 @@ from .tools.reviews import find_place_reviews
 from .tools.tenders import gather_opportunities
 from . import profiles as PROFILES
 from .jobs import JOBS, Ctx
-from .tools.search import find_competitors
+from .tools.search import find_competitors, web_search
 from .tools.web import Page, pages_digest, read_site
 
 VAT = 0.21
@@ -216,6 +216,32 @@ async def read_document(state: State, config: RunnableConfig) -> State:
     return {"doc_text": text}
 
 
+async def _pages_from_search(state: State, ch: RunChannel) -> list[Page]:
+    """The website itself can't be read (blocked, broken TLS, heavy JS): fall back to what search engines show about it."""
+    domain = (urlparse(state["website"]).hostname or "").removeprefix("www.")
+    if not domain:
+        return []
+    await ch.emit("log", ch_l(ch, f"Website niet leesbaar — openbare informatie over {domain} zoeken…",
+                              f"Website nicht lesbar – öffentliche Informationen über {domain} suchen…"))
+    lang = state.get("lang") or "nl"
+    name = domain.split(".")[0]
+    results = await asyncio.gather(web_search(f"site:{domain}", lang, count=10), web_search(f'"{domain}"', lang, count=10),
+                                   web_search(name, lang, count=10))
+    seen: set[str] = set()
+    pages: list[Page] = []
+    for h in [h for r in results for h in r]:
+        host = (urlparse(h.url).hostname or "").removeprefix("www.")
+        own = host.endswith(domain)
+        if h.url in seen or not (own or domain in f"{h.title} {h.snippet}".lower() or name.lower() in host):
+            continue
+        seen.add(h.url)
+        pages.append(Page(url=h.url, title=h.title, text=f"{h.title}\n{h.snippet}" + ("" if own else f"\n(bron: {host})"), links=[]))
+        await ch.emit("source", h.title or h.url, url=h.url, words=len(h.snippet.split()))
+    if pages:
+        await ch.emit("fact", ch_l(ch, f"{len(pages)} zoekresultaten over {domain} gevonden", f"{len(pages)} Suchtreffer zu {domain} gefunden"))
+    return pages[:12]
+
+
 async def research_company(state: State, config: RunnableConfig) -> State:
     ch, llm = _ctx(config)
     await ch.step("company", "Bedrijf onderzoeken")
@@ -237,6 +263,8 @@ async def research_company(state: State, config: RunnableConfig) -> State:
 
     pages = await read_site(state["website"], settings.max_pages, on_page, on_status)
     config["configurable"].setdefault("pages", []).extend(pages)
+    if not pages:
+        pages = await _pages_from_search(state, ch)
     if not pages:
         await ch.emit("warn", "De website kon niet gelezen worden; ik werk verder met de beschikbare informatie.")
         profile = {"bedrijfsnaam": _company(state), "sector": "onbekend", "prijzen": [], "aanspreekvorm": "u"}

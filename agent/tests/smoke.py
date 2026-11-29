@@ -90,10 +90,10 @@ from app.tools.web import Page  # noqa: E402
 def job_fake(p: str):
     from app.catalog import DEMOS
     if "Kies welke demo's" in p:
-        return {"samenvatting": "Installateur in Zwolle.", "aanbevelingen": [
-            {"id": "opportunities", "score": 95, "titel": "Vind scholen die nu installateurs zoeken", "pitch": "Voor De Vries."},
-            {"id": "own_agent", "score": 90, "titel": "Jouw eigen assistent", "pitch": "x"},
-            {"id": "bestaat_niet", "score": 99, "titel": "x", "pitch": "x"}]}
+        return {"samenvatting": "Installateur in Zwolle.", "scores": {"opportunities": 95, "own_agent": 90, "bestaat_niet": 99, "campaign": 60},
+                "top": [{"id": "opportunities", "titel": "Vind scholen die nu installateurs zoeken", "pitch": "Voor De Vries."},
+                        {"id": "own_agent", "titel": "Jouw eigen assistent", "pitch": "x"},
+                        {"id": "bestaat_niet", "titel": "x", "pitch": "x"}]}
     if "omzet vinden die concurrenten laten liggen" in p:
         return {"markt": "installatie", "regio": "Zwolle", "zoekopdrachten": ["wie kan installateur aanraden Zwolle"], "nieuws": ["warmtepomp tekort"]}
     if "Je bent salesstrateeg" in p:
