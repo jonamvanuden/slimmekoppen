@@ -15,6 +15,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { scroll-behavior: smooth; }
 body {
   margin: 0;
@@ -403,7 +404,10 @@ code { background: var(--soft); padding: 2px 6px; border-radius: 6px; }
 .kind-email .md { background: var(--soft); border: 1px solid var(--border); border-radius: 12px; padding: 18px 22px; margin-top: 12px; }
 
 /* After the run: ROI + hire */
-.after-run { display: grid; grid-template-columns: 1.25fr 1fr; gap: 20px; margin-top: 24px; align-items: start; }
+.after-run { display: grid; grid-template-columns: 1fr; gap: 20px; margin-top: 24px; }
+.hire-card { display: grid; grid-template-columns: 1fr 1.1fr; column-gap: 40px; align-items: start; }
+.hire-card > h3, .hire-card > p { grid-column: 1; }
+.hire-card > form, .hire-card > .lead-done { grid-column: 2; grid-row: 1 / span 3; }
 .hire-card { padding: 28px 30px; background: linear-gradient(180deg, #fff7f2, #fff); border-color: #ffe0cf; }
 .hire-card h3 { font-size: 24px; line-height: 1.2; }
 .hire-card > p { margin: 10px 0 18px; }
@@ -510,7 +514,8 @@ code { background: var(--soft); padding: 2px 6px; border-radius: 6px; }
   .hero-chip { right: 0; bottom: 0; }
   .studio-form { padding: 24px 20px; }
   .task-grid { grid-template-columns: 1fr; }
-  .run-grid, .after-run, .roi { grid-template-columns: 1fr; }
+  .run-grid, .after-run, .roi, .hire-card { grid-template-columns: 1fr; }
+  .hire-card > form, .hire-card > .lead-done { grid-column: 1; grid-row: auto; }
   .console-log { height: 360px; }
   .how { grid-template-columns: 1fr; }
   .section { padding-top: 50px; padding-bottom: 50px; }

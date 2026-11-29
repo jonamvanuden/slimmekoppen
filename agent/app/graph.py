@@ -304,7 +304,7 @@ async def review(state: State, config: RunnableConfig) -> State:
         rv = {"score": 7, "problemen": []}
     score = int(_num(rv.get("score"), 7))
     for g in (rv.get("goed") or [])[:2]:
-        await ch.emit("fact", f"✓ {g}")
+        await ch.emit("fact", g)
     for prob in (rv.get("problemen") or [])[:3]:
         await ch.emit("log", f"Aandachtspunt: {prob}")
     needs_fix = score < 7 and state.get("revisions", 0) < 1 and state["task"] != "document"
