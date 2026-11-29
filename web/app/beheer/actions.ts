@@ -1,36 +1,22 @@
 "use server";
 
-import { createHash, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-
-const COOKIE = "sk_admin";
-
-const hash = (v: string) => createHash("sha256").update(`slimmekoppen:${v}`).digest("hex");
-
-export async function isAuthed(): Promise<boolean> {
-  const token = process.env.ADMIN_TOKEN;
-  if (!token) return false;
-  const got = (await cookies()).get(COOKIE)?.value ?? "";
-  const want = hash(token);
-  return got.length === want.length && timingSafeEqual(Buffer.from(got), Buffer.from(want));
-}
+import { agent, COOKIE, credentialsOk, isAuthed, sessionValue } from "./auth";
 
 export async function login(form: FormData): Promise<void> {
-  const token = process.env.ADMIN_TOKEN ?? "";
-  const given = String(form.get("password") ?? "");
-  const ok =
-    token.length > 0 && given.length === token.length && timingSafeEqual(Buffer.from(given), Buffer.from(token));
+  const ok = credentialsOk(String(form.get("username") ?? ""), String(form.get("password") ?? ""));
   if (!ok) {
-    await new Promise((r) => setTimeout(r, 800)); // slow down guessing
+    await new Promise((r) => setTimeout(r, 900)); // slow down guessing
     redirect("/beheer?fout=1");
   }
-  (await cookies()).set(COOKIE, hash(token), {
+  (await cookies()).set(COOKIE, sessionValue(), {
     httpOnly: true,
-    secure: true,
+    secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/beheer",
-    maxAge: 60 * 60 * 24 * 30,
+    maxAge: 60 * 60 * 24 * 14,
   });
   redirect("/beheer");
 }
@@ -38,4 +24,14 @@ export async function login(form: FormData): Promise<void> {
 export async function logout(): Promise<void> {
   (await cookies()).delete({ name: COOKIE, path: "/beheer" });
   redirect("/beheer");
+}
+
+export async function updateLead(form: FormData): Promise<void> {
+  if (!(await isAuthed())) redirect("/beheer");
+  const id = Number(form.get("id"));
+  await agent(`/admin/leads/${id}`, {
+    method: "POST",
+    body: JSON.stringify({ status: form.get("status") || null, note: form.get("note") ?? null }),
+  });
+  revalidatePath("/beheer/aanvragen");
 }

@@ -1,9 +1,14 @@
-"""Persistence for demo runs, their live events and leads. PostgreSQL in production, memory in dev."""
+"""Persistence for demo runs, their live events and leads. PostgreSQL in production, memory in dev.
+
+Retention: after RETENTION_DAYS the *content* of a demo (visitor input, result, live log) is removed,
+the row itself stays so statistics keep working. Leads are kept until you delete them.
+"""
 
 from __future__ import annotations
 
 import json
 import time
+from datetime import datetime, timezone
 from typing import Any, Protocol
 
 SCHEMA = """
@@ -23,6 +28,9 @@ CREATE TABLE IF NOT EXISTS demo_runs (
     duration_ms   INTEGER
 );
 CREATE INDEX IF NOT EXISTS demo_runs_created_idx ON demo_runs (created_at DESC);
+ALTER TABLE demo_runs ADD COLUMN IF NOT EXISTS input_preview TEXT;
+ALTER TABLE demo_runs ADD COLUMN IF NOT EXISTS doc_name TEXT;
+ALTER TABLE demo_runs ADD COLUMN IF NOT EXISTS scrubbed BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS demo_events (
     run_id   TEXT NOT NULL REFERENCES demo_runs(id) ON DELETE CASCADE,
@@ -50,7 +58,23 @@ CREATE TABLE IF NOT EXISTS leads (
 CREATE INDEX IF NOT EXISTS leads_created_idx ON leads (created_at DESC);
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS preferred TEXT;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS notified BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS note TEXT;
 """
+
+RUN_LIST_COLS = ["id", "created_at", "finished_at", "status", "task", "website", "company_name", "duration_ms",
+                 "error", "utm", "doc_name", "scrubbed"]
+RUN_FULL_COLS = RUN_LIST_COLS + ["result", "roi", "input_preview"]
+LEAD_COLS = ["id", "created_at", "name", "email", "phone", "company", "website", "interest", "message", "run_id",
+             "roi", "source", "status", "preferred", "notified", "note"]
+LEAD_STATUSES = ("new", "contacted", "meeting", "won", "lost")
+
+
+def _iso(v: Any) -> Any:
+    if isinstance(v, datetime):
+        return v.astimezone(timezone.utc).isoformat()
+    if isinstance(v, float) and v > 1e9:  # memory store timestamps
+        return datetime.fromtimestamp(v, timezone.utc).isoformat()
+    return v
 
 
 class Store(Protocol):
@@ -61,10 +85,11 @@ class Store(Protocol):
     async def finish_run(self, run_id: str, **fields: Any) -> None: ...
     async def get_run(self, run_id: str) -> dict[str, Any] | None: ...
     async def get_events(self, run_id: str) -> list[dict[str, Any]]: ...
+    async def runs_since(self, days: int) -> list[dict[str, Any]]: ...
     async def add_lead(self, lead: dict[str, Any]) -> int: ...
-    async def list_leads(self, limit: int = 200) -> list[dict[str, Any]]: ...
-    async def list_runs(self, limit: int = 50) -> list[dict[str, Any]]: ...
-    async def stats(self) -> dict[str, Any]: ...
+    async def list_leads(self, limit: int = 1000) -> list[dict[str, Any]]: ...
+    async def update_lead(self, lead_id: int, status: str | None, note: str | None) -> bool: ...
+    async def mark_notified(self, lead_id: int) -> None: ...
     async def purge(self, days: int) -> None: ...
 
 
@@ -78,40 +103,48 @@ class MemoryStore:
     async def close(self) -> None: ...
 
     async def create_run(self, run: dict[str, Any]) -> None:
-        self.runs[run["id"]] = {**run, "status": "queued", "created_at": time.time()}
+        self.runs[run["id"]] = {**run, "status": "queued", "created_at": time.time(), "scrubbed": False}
         self.events[run["id"]] = []
 
     async def add_event(self, run_id: str, seq: int, event: dict[str, Any]) -> None:
         self.events.setdefault(run_id, []).append(event)
 
     async def finish_run(self, run_id: str, **fields: Any) -> None:
-        self.runs.get(run_id, {}).update(fields)
+        r = self.runs.get(run_id)
+        if r is not None:
+            r.update(fields)
+            if fields.get("status") in ("done", "error"):
+                r["finished_at"] = time.time()
 
     async def get_run(self, run_id: str) -> dict[str, Any] | None:
-        return self.runs.get(run_id)
+        r = self.runs.get(run_id)
+        return {k: _iso(r.get(k)) for k in RUN_FULL_COLS} if r else None
 
     async def get_events(self, run_id: str) -> list[dict[str, Any]]:
         return list(self.events.get(run_id, []))
 
+    async def runs_since(self, days: int) -> list[dict[str, Any]]:
+        cutoff = time.time() - days * 86400
+        rows = sorted((r for r in self.runs.values() if r["created_at"] >= cutoff), key=lambda r: r["created_at"], reverse=True)
+        return [{k: _iso(r.get(k)) for k in RUN_LIST_COLS} for r in rows]
+
     async def add_lead(self, lead: dict[str, Any]) -> int:
-        self.leads.append({**lead, "id": len(self.leads) + 1, "created_at": time.time()})
-        return len(self.leads)
+        lid = len(self.leads) + 1
+        self.leads.append({**lead, "id": lid, "created_at": time.time(), "status": "new", "notified": False})
+        return lid
 
-    async def list_leads(self, limit: int = 200) -> list[dict[str, Any]]:
-        return list(reversed(self.leads))[:limit]
+    async def list_leads(self, limit: int = 1000) -> list[dict[str, Any]]:
+        return [{k: _iso(l.get(k)) for k in LEAD_COLS} for l in reversed(self.leads)][:limit]
 
-    async def list_runs(self, limit: int = 50) -> list[dict[str, Any]]:
-        rows = sorted(self.runs.values(), key=lambda r: r.get("created_at", 0), reverse=True)[:limit]
-        return [{k: r.get(k) for k in ("id", "created_at", "status", "task", "website", "company_name", "duration_ms", "error", "utm")}
-                for r in rows]
-
-    async def stats(self) -> dict[str, Any]:
-        runs = list(self.runs.values())
-        return {
-            "runs_total": len(runs),
-            "runs_done": sum(r.get("status") == "done" for r in runs),
-            "leads_total": len(self.leads),
-        }
+    async def update_lead(self, lead_id: int, status: str | None, note: str | None) -> bool:
+        for l in self.leads:
+            if l["id"] == lead_id:
+                if status:
+                    l["status"] = status
+                if note is not None:
+                    l["note"] = note
+                return True
+        return False
 
     async def mark_notified(self, lead_id: int) -> None:
         for l in self.leads:
@@ -120,9 +153,10 @@ class MemoryStore:
 
     async def purge(self, days: int) -> None:
         cutoff = time.time() - days * 86400
-        for rid in [k for k, v in self.runs.items() if v.get("created_at", 0) < cutoff]:
-            self.runs.pop(rid, None)
-            self.events.pop(rid, None)
+        for rid, r in self.runs.items():
+            if r["created_at"] < cutoff and not r.get("scrubbed"):
+                r.update(result=None, input_preview=None, scrubbed=True)
+                self.events.pop(rid, None)
 
 
 class PgStore:
@@ -139,11 +173,18 @@ class PgStore:
     async def close(self) -> None:
         await self.pool.close()
 
+    async def _rows(self, sql: str, args: tuple[Any, ...], cols: list[str]) -> list[dict[str, Any]]:
+        async with self.pool.connection() as c:
+            cur = await c.execute(sql, args)
+            return [{k: _iso(v) for k, v in zip(cols, r)} for r in await cur.fetchall()]
+
     async def create_run(self, run: dict[str, Any]) -> None:
         async with self.pool.connection() as c:
             await c.execute(
-                "INSERT INTO demo_runs (id, task, website, ip_hash, utm) VALUES (%s, %s, %s, %s, %s)",
-                (run["id"], run["task"], run["website"], run.get("ip_hash"), json.dumps(run.get("utm") or {})),
+                """INSERT INTO demo_runs (id, task, website, ip_hash, utm, input_preview, doc_name)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                (run["id"], run["task"], run["website"], run.get("ip_hash"), json.dumps(run.get("utm") or {}),
+                 run.get("input_preview"), run.get("doc_name")),
             )
 
     async def add_event(self, run_id: str, seq: int, event: dict[str, Any]) -> None:
@@ -169,21 +210,20 @@ class PgStore:
             await c.execute(f"UPDATE demo_runs SET {', '.join(sets)} WHERE id = %s", (*vals, run_id))
 
     async def get_run(self, run_id: str) -> dict[str, Any] | None:
-        async with self.pool.connection() as c:
-            cur = await c.execute(
-                "SELECT id, status, task, website, company_name, result, roi, error, duration_ms FROM demo_runs WHERE id = %s",
-                (run_id,),
-            )
-            row = await cur.fetchone()
-        if not row:
-            return None
-        keys = ["id", "status", "task", "website", "company_name", "result", "roi", "error", "duration_ms"]
-        return dict(zip(keys, row))
+        rows = await self._rows(f"SELECT {', '.join(RUN_FULL_COLS)} FROM demo_runs WHERE id = %s", (run_id,), RUN_FULL_COLS)
+        return rows[0] if rows else None
 
     async def get_events(self, run_id: str) -> list[dict[str, Any]]:
         async with self.pool.connection() as c:
             cur = await c.execute("SELECT event FROM demo_events WHERE run_id = %s ORDER BY seq", (run_id,))
             return [r[0] for r in await cur.fetchall()]
+
+    async def runs_since(self, days: int) -> list[dict[str, Any]]:
+        return await self._rows(
+            f"""SELECT {', '.join(RUN_LIST_COLS)} FROM demo_runs
+                WHERE created_at >= now() - make_interval(days => %s) ORDER BY created_at DESC LIMIT 5000""",
+            (days,), RUN_LIST_COLS,
+        )
 
     async def add_lead(self, lead: dict[str, Any]) -> int:
         async with self.pool.connection() as c:
@@ -199,52 +239,35 @@ class PgStore:
             row = await cur.fetchone()
             return int(row[0])
 
-    async def list_leads(self, limit: int = 200) -> list[dict[str, Any]]:
-        async with self.pool.connection() as c:
-            cur = await c.execute(
-                """SELECT id, created_at, name, email, phone, company, website, interest, message, run_id, roi, source, status,
-                          preferred, notified
-                   FROM leads ORDER BY created_at DESC LIMIT %s""",
-                (limit,),
-            )
-            cols = [d.name for d in cur.description]
-            return [
-                {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in zip(cols, r)}
-                for r in await cur.fetchall()
-            ]
+    async def list_leads(self, limit: int = 1000) -> list[dict[str, Any]]:
+        return await self._rows(
+            f"SELECT {', '.join(LEAD_COLS)} FROM leads ORDER BY created_at DESC LIMIT %s", (limit,), LEAD_COLS
+        )
 
-    async def list_runs(self, limit: int = 50) -> list[dict[str, Any]]:
+    async def update_lead(self, lead_id: int, status: str | None, note: str | None) -> bool:
         async with self.pool.connection() as c:
             cur = await c.execute(
-                """SELECT id, created_at, status, task, website, company_name, duration_ms, error, utm
-                   FROM demo_runs ORDER BY created_at DESC LIMIT %s""",
-                (limit,),
+                "UPDATE leads SET status = COALESCE(%s, status), note = COALESCE(%s, note) WHERE id = %s",
+                (status, note, lead_id),
             )
-            cols = [d.name for d in cur.description]
-            return [
-                {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in zip(cols, r)}
-                for r in await cur.fetchall()
-            ]
+            return cur.rowcount > 0
 
     async def mark_notified(self, lead_id: int) -> None:
         async with self.pool.connection() as c:
             await c.execute("UPDATE leads SET notified = TRUE WHERE id = %s", (lead_id,))
 
-    async def stats(self) -> dict[str, Any]:
-        async with self.pool.connection() as c:
-            cur = await c.execute(
-                """SELECT
-                     (SELECT count(*) FROM demo_runs),
-                     (SELECT count(*) FROM demo_runs WHERE status = 'done'),
-                     (SELECT count(*) FROM leads)"""
-            )
-            runs, done, leads = await cur.fetchone()
-        return {"runs_total": runs, "runs_done": done, "leads_total": leads}
-
     async def purge(self, days: int) -> None:
-        # Leads are kept (they asked to be contacted); demo content is not.
         async with self.pool.connection() as c:
-            await c.execute("DELETE FROM demo_runs WHERE created_at < now() - make_interval(days => %s)", (days,))
+            await c.execute(
+                """DELETE FROM demo_events WHERE run_id IN (
+                     SELECT id FROM demo_runs WHERE created_at < now() - make_interval(days => %s) AND NOT scrubbed)""",
+                (days,),
+            )
+            await c.execute(
+                """UPDATE demo_runs SET result = NULL, input_preview = NULL, scrubbed = TRUE
+                   WHERE created_at < now() - make_interval(days => %s) AND NOT scrubbed""",
+                (days,),
+            )
 
 
 def make_store(dsn: str) -> Store:

@@ -371,7 +371,7 @@ export default function DemoStudio() {
               )}
               <p className="privacy-note">
                 <Shield size={18} /> Gebruik bij voorkeur geanonimiseerde gegevens. Bestanden worden direct na het lezen
-                verwijderd; demo-resultaten na 14 dagen.
+                verwijderd; demo-inhoud na 14 dagen.
               </p>
             </div>
           </div>

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import csv
+import io
 import json
 import logging
 import re
@@ -15,9 +17,10 @@ from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from .admin import overview, skin_of
 from .config import settings
 from .events import Channels
 from .graph import build_graph
@@ -26,7 +29,7 @@ from .notify import notify_lead
 from .prompts import TASK_LABELS
 from .runner import Runner
 from .safety import UnsafeUrl, assert_public_host, hash_ip, lead_limiter, normalize_website, run_limiter
-from .store import make_store
+from .store import LEAD_STATUSES, make_store
 from .tools.documents import ALLOWED_EXT
 from .tools.web import close_crawler
 
@@ -93,7 +96,8 @@ async def create_run(request: Request) -> JSONResponse:
 
     run_id = secrets.token_urlsafe(12)
     await app.store.create_run({"id": run_id, "task": task, "website": website,
-                                "ip_hash": hash_ip(client_ip(request)), "utm": utm})
+                                "ip_hash": hash_ip(client_ip(request)), "utm": utm,
+                                "input_preview": text[:1500] or None, "doc_name": upload[0] if upload else None})
     app.channels.create(run_id)
     app.runner.start(
         run_id,
@@ -108,9 +112,7 @@ async def get_run(request: Request) -> JSONResponse:
     run = await request.app.state.store.get_run(request.path_params["run_id"])
     if not run:
         return err("Niet gevonden", 404)
-    run.pop("ip_hash", None)
-    run.pop("created_at", None)
-    return JSONResponse(run)
+    return JSONResponse({k: run.get(k) for k in ("id", "status", "task", "website", "company_name", "result", "roi", "error", "duration_ms")})
 
 
 async def run_events(request: Request) -> Any:
@@ -180,13 +182,92 @@ def _admin(request: Request) -> bool:
     return bool(settings.admin_token) and secrets.compare_digest(token, settings.admin_token)
 
 
-async def list_leads(request: Request) -> JSONResponse:
+def _days(request: Request) -> int:
+    try:
+        return max(1, min(365, int(request.query_params.get("days", 30))))
+    except ValueError:
+        return 30
+
+
+async def admin_overview(request: Request) -> JSONResponse:
     if not _admin(request):
         return err("Niet toegestaan", 401)
     st = request.app.state.store
-    return JSONResponse({"leads": await st.list_leads(), "runs": await st.list_runs(), **await st.stats(),
-                         "notifications": {"email": bool(settings.smtp_host and settings.lead_notify_to),
-                                           "webhook": bool(settings.lead_webhook_url)}})
+    days = _days(request)
+    data = overview(await st.runs_since(days), await st.list_leads(), days)
+    data["notifications"] = {"email": bool(settings.smtp_host and settings.lead_notify_to), "webhook": bool(settings.lead_webhook_url)}
+    data["retention_days"] = settings.retention_days
+    return JSONResponse(data)
+
+
+async def admin_runs(request: Request) -> JSONResponse:
+    if not _admin(request):
+        return err("Niet toegestaan", 401)
+    st = request.app.state.store
+    q = request.query_params
+    runs = await st.runs_since(_days(request))
+    lead_by_run = {l["run_id"]: l["id"] for l in await st.list_leads() if l.get("run_id")}
+    out = []
+    for r in runs:
+        if q.get("task") and r.get("task") != q["task"]:
+            continue
+        if q.get("status") and r.get("status") != q["status"]:
+            continue
+        if q.get("skin") and skin_of(r) != q["skin"]:
+            continue
+        if q.get("q") and q["q"].lower() not in f"{r.get('website')} {r.get('company_name')}".lower():
+            continue
+        out.append({**r, "skin": skin_of(r), "lead_id": lead_by_run.get(r["id"])})
+    return JSONResponse({"runs": out[:1000], "total": len(out)})
+
+
+async def admin_run(request: Request) -> JSONResponse:
+    if not _admin(request):
+        return err("Niet toegestaan", 401)
+    st = request.app.state.store
+    rid = request.path_params["run_id"]
+    run = await st.get_run(rid)
+    if not run:
+        return err("Niet gevonden", 404)
+    lead = next((l for l in await st.list_leads() if l.get("run_id") == rid), None)
+    return JSONResponse({"run": {**run, "skin": skin_of(run)}, "events": await st.get_events(rid), "lead": lead})
+
+
+async def list_leads(request: Request) -> JSONResponse:
+    if not _admin(request):
+        return err("Niet toegestaan", 401)
+    return JSONResponse({"leads": await request.app.state.store.list_leads(), "statuses": LEAD_STATUSES})
+
+
+async def update_lead(request: Request) -> JSONResponse:
+    if not _admin(request):
+        return err("Niet toegestaan", 401)
+    try:
+        body = await request.json()
+    except ValueError:
+        return err("Ongeldige aanvraag")
+    status = body.get("status")
+    if status is not None and status not in LEAD_STATUSES:
+        return err("Onbekende status")
+    note = body.get("note")
+    ok = await request.app.state.store.update_lead(
+        int(request.path_params["lead_id"]), status, str(note)[:2000] if note is not None else None
+    )
+    return JSONResponse({"ok": ok}, status_code=200 if ok else 404)
+
+
+async def leads_csv(request: Request) -> Response:
+    if not _admin(request):
+        return err("Niet toegestaan", 401)
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";")
+    cols = ["id", "created_at", "status", "name", "email", "phone", "company", "website", "interest", "preferred",
+            "message", "source", "run_id", "roi", "note"]
+    w.writerow(cols)
+    for l in await request.app.state.store.list_leads(100000):
+        w.writerow([json.dumps(l[c], ensure_ascii=False) if isinstance(l.get(c), dict) else (l.get(c) or "") for c in cols])
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": "attachment; filename=slimmekoppen-aanvragen.csv"})
 
 
 @contextlib.asynccontextmanager
@@ -232,7 +313,12 @@ app = Starlette(
         Route("/runs/{run_id}", get_run),
         Route("/runs/{run_id}/events", run_events),
         Route("/leads", create_lead, methods=["POST"]),
+        Route("/admin/overview", admin_overview),
+        Route("/admin/runs", admin_runs),
+        Route("/admin/runs/{run_id}", admin_run),
         Route("/admin/leads", list_leads),
+        Route("/admin/leads.csv", leads_csv),
+        Route("/admin/leads/{lead_id:int}", update_lead, methods=["POST"]),
     ],
     middleware=middleware,
     lifespan=lifespan,

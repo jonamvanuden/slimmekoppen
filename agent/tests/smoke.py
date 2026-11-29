@@ -295,9 +295,36 @@ def http_test() -> None:
         headers={"Content-Type": "application/json"})
     assert json.loads(urllib.request.urlopen(good).read())["ok"]
 
+    # admin API
+    from app.config import settings
+    object.__setattr__(settings, "admin_token", "s3cret")
+    def admin(path, data=None):
+        req = urllib.request.Request("http://127.0.0.1:8765" + path, data=json.dumps(data).encode() if data else None,
+                                     headers={"Authorization": "Bearer s3cret", "Content-Type": "application/json"})
+        body = urllib.request.urlopen(req).read()
+        return body if path.endswith(".csv") else json.loads(body)
+    try:
+        urllib.request.urlopen("http://127.0.0.1:8765/admin/overview")
+        raise AssertionError("admin without token")
+    except urllib.error.HTTPError as e:
+        assert e.code == 401
+    ov = admin("/admin/overview?days=7")
+    assert ov["kpis"]["runs"] == 1 and ov["kpis"]["done"] == 1 and ov["kpis"]["leads_from_demo"] == 1, ov["kpis"]
+    assert ov["kpis"]["conversion"] == 100.0 and len(ov["daily"]) == 7 and ov["by_task"][0]["key"] == "inquiry"
+    runs = admin("/admin/runs?task=inquiry")
+    assert runs["total"] == 1 and runs["runs"][0]["lead_id"] == 1
+    detail = admin(f"/admin/runs/{run['run_id']}")
+    assert detail["run"]["input_preview"] == "Wat kost onderhoud?" and len(detail["events"]) > 10 and detail["lead"]["name"] == "Sanne"
+    assert admin("/admin/leads/1", {"status": "contacted", "note": "Gebeld"})["ok"]
+    leads = admin("/admin/leads")["leads"]
+    assert leads[0]["status"] == "contacted" and leads[0]["note"] == "Gebeld"
+    assert b"Sanne" in admin("/admin/leads.csv")
+    pub = json.loads(urllib.request.urlopen(f"http://127.0.0.1:8765/runs/{run['run_id']}").read())
+    assert "input_preview" not in pub
+
     server.should_exit = True
     th.join(timeout=5)
-    print(f"✓ http + sse — {len(kinds)} live events, replay ok, leads ok")
+    print(f"✓ http + sse — {len(kinds)} live events, replay ok, leads ok, admin api ok")
 
 
 def unit_tests() -> None:

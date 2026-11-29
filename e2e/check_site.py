@@ -166,11 +166,21 @@ async def test_host(browser, host: str) -> None:
             want = 404 if path == "/bestaat-niet" else 200
             assert rr and rr.status == want, f"{path} → {rr.status if rr else '?'}"
         await page.goto(urljoin(base, "/beheer"), wait_until="domcontentloaded")
-        await expect(page.locator("input[name=password]")).to_be_visible()
+        await page.locator("input[name=username]").fill("e2e")
+        await page.locator("input[name=password]").fill("wrong-password")
+        await page.locator("form.admin-login button").click()
+        await page.wait_for_url("**/beheer?fout=1")
+        await expect(page.locator(".admin-login .form-msg.error")).to_be_visible()
+        for path in ("/beheer/demos", "/beheer/aanvragen", "/beheer/aanvragen/csv"):
+            rr = await page.goto(urljoin(base, path), wait_until="domcontentloaded")
+            if path.endswith("csv"):
+                assert rr and rr.status == 401, f"{path} not protected"
+            else:
+                assert await page.locator("input[name=password]").count() == 1, f"{path} not protected"
         rr = await page.request.get(urljoin(base, "/agent/health"))
         assert rr.status == 200 and (await rr.json()).get("ok"), "agent health"
 
-    await check("privacy, colofon, beheer-login, 404, agent health", pages, host)
+    await check("privacy, colofon, 404, agent health, /beheer locked + wrong login rejected", pages, host)
 
     # mobile menu
     async def mobile():

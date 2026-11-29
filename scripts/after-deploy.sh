@@ -39,10 +39,24 @@ while IFS= read -r line; do
 done < agent/.env.example
 [ -n "$added" ] && echo "ℹ️  new settings in agent/.env:$added"
 
-# the web app needs the admin password (for /beheer) and where the agent lives
-ADMIN_TOKEN=$(grep '^ADMIN_TOKEN=' agent/.env | cut -d= -f2-)
-printf 'AGENT_URL=http://127.0.0.1:8010\nADMIN_TOKEN=%s\n' "$ADMIN_TOKEN" > web/.env
-chmod 600 web/.env
+# /beheer login: generate a password once if none is set (never printed — read it from agent/.env)
+envget() { grep "^$1=" agent/.env | tail -1 | cut -d= -f2-; }
+envset() { if grep -q "^$1=" agent/.env; then sed -i "s|^$1=.*|$1=$2|" agent/.env; else echo "$1=$2" >> agent/.env; fi; }
+[ -n "$(envget ADMIN_USER)" ] || envset ADMIN_USER admin
+if [ "$(envget ADMIN_PASSWORD | wc -c)" -lt 9 ]; then
+  envset ADMIN_PASSWORD "$(rand | head -c 20)"
+  echo "🔑 generated a /beheer password — see ADMIN_USER / ADMIN_PASSWORD in $ROOT/agent/.env"
+fi
+case "$(envget ADMIN_TOKEN)" in ''|CHANGE_ME*) envset ADMIN_TOKEN "$(rand)" ;; esac
+
+# the web app needs the login, the internal admin secret and where the agent lives
+{
+  echo "AGENT_URL=http://127.0.0.1:8010"
+  echo "ADMIN_TOKEN=$(envget ADMIN_TOKEN)"
+  echo "ADMIN_USER=$(envget ADMIN_USER)"
+  echo "ADMIN_PASSWORD=$(envget ADMIN_PASSWORD)"
+} > web/.env
+chmod 600 web/.env agent/.env
 
 # ------------------------------------------------------------------ Python deps (only when requirements change)
 cd agent
@@ -135,3 +149,17 @@ for n in "$DOMAIN" "www.$DOMAIN" "sanne.$DOMAIN" "henk.$DOMAIN" "noor.$DOMAIN"; 
   cert=$(echo | timeout 8 openssl s_client -servername "$n" -connect 127.0.0.1:443 2>/dev/null | openssl x509 -noout -ext subjectAltName 2>/dev/null | grep -o "DNS:$n" || true)
   echo "   $n → ${got:-NO SKIN} · api $api · dns ${dns:-NONE} · https ${cert:+ok}"
 done
+
+# ------------------------------------------------------------------ verify the admin dashboard renders (logged in)
+SESSION=$(printf 'slimmekoppen|%s|%s' "$(envget ADMIN_USER)" "$(envget ADMIN_PASSWORD)" | sha256sum | cut -d' ' -f1)
+for path in /beheer /beheer/demos /beheer/aanvragen /beheer/aanvragen/csv; do
+  code=$(curl -s -o /tmp/sk-admin.html -w '%{http_code}' -H "Cookie: sk_admin=$SESSION" "http://127.0.0.1:3047$path")
+  if [ "$code" = 200 ] && ! grep -q 'name="password"' /tmp/sk-admin.html; then echo "   $path → ok (logged in)"; else echo "   $path → FAILED ($code)"; exit 1; fi
+done
+curl -s -H "Cookie: sk_admin=$SESSION" http://127.0.0.1:3047/beheer/demos > /tmp/sk-admin.html
+rid=$(grep -o 'href="/beheer/demos/[A-Za-z0-9_-]*"' /tmp/sk-admin.html | head -1 | cut -d/ -f4 | tr -d '"' || true)
+if [ -n "$rid" ]; then
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Cookie: sk_admin=$SESSION" "http://127.0.0.1:3047/beheer/demos/$rid")
+  [ "$code" = 200 ] && echo "   /beheer/demos/<id> → ok" || { echo "   demo detail FAILED ($code)"; exit 1; }
+fi
+rm -f /tmp/sk-admin.html

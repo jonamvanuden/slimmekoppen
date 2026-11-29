@@ -21,7 +21,7 @@ export default function PrivacyPage() {
         Als je de demo gebruikt, verwerken we het websiteadres, de tekst die je invoert en een eventueel geüpload
         bestand, uitsluitend om de demo uit te voeren. Geüploade bestanden worden direct na het lezen verwijderd. De
         invoer wordt verwerkt door een taalmodel bij onze AI-leverancier (DeepInfra); die gebruikt de gegevens niet om
-        modellen te trainen. Het demo-resultaat en het logboek bewaren we maximaal 14 dagen. Je IP-adres slaan we
+        modellen te trainen. Je invoer, het demo-resultaat en het logboek bewaren we maximaal 14 dagen; daarna houden we alleen anonieme statistiek over (welke taak, welke website, of het gelukt is). Je IP-adres slaan we
         niet op; we bewaren alleen een onomkeerbare hash om misbruik te beperken.
       </p>
       <p>
