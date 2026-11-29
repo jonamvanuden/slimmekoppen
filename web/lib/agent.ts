@@ -1,0 +1,72 @@
+/** Client helpers for the Python agent service (served under /agent). */
+
+export const AGENT = "/agent";
+
+export type TaskKey = "inquiry" | "quote" | "document" | "research";
+
+export type RunEvent = {
+  seq: number;
+  t: number; // ms since start
+  kind: "step" | "log" | "fact" | "source" | "warn" | "queue" | "result" | "roi" | "error" | "done";
+  step: string | null;
+  message: string;
+  data?: Record<string, unknown>;
+};
+
+export type RunResult = {
+  kind: "email" | "quote" | "extraction" | "report";
+  title: string;
+  markdown: string;
+  copy_text?: string;
+  data?: unknown;
+};
+
+export type Roi = {
+  task: TaskKey;
+  task_label: string;
+  manual_minutes: number;
+  per_month: number;
+  agent_seconds: number;
+  explanation: string;
+  hourly_rate: number;
+};
+
+export function utm(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  const q = new URLSearchParams(window.location.search);
+  const out: Record<string, string> = {};
+  for (const k of ["source", "medium", "campaign", "content"]) {
+    const v = q.get(`utm_${k}`);
+    if (v) out[k] = v;
+  }
+  if (document.referrer && !document.referrer.includes(window.location.host)) out.ref = document.referrer.slice(0, 100);
+  return out;
+}
+
+export async function startRun(input: {
+  website: string;
+  task: TaskKey;
+  text: string;
+  file: File | null;
+}): Promise<{ run_id: string; website: string }> {
+  const fd = new FormData();
+  fd.set("website", input.website);
+  fd.set("task", input.task);
+  fd.set("text", input.text);
+  fd.set("utm", JSON.stringify(utm()));
+  if (input.file) fd.set("file", input.file);
+  const res = await fetch(`${AGENT}/runs`, { method: "POST", body: fd });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || "De demo kon niet starten. Probeer het later nog eens.");
+  return body;
+}
+
+export async function sendLead(lead: Record<string, unknown>): Promise<void> {
+  const res = await fetch(`${AGENT}/leads`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(lead),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || "Versturen lukte niet. Mail ons gerust direct.");
+}

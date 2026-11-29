@@ -1,0 +1,17 @@
+[Unit]
+Description=SlimmeKoppen agent (LangGraph demo API)
+After=network.target postgresql.service
+
+[Service]
+User=www-data
+WorkingDirectory=/srv/slimmekoppen/agent
+EnvironmentFile=/srv/slimmekoppen/agent/.env
+Environment=PYTHONUNBUFFERED=1
+Environment=HOME=/srv/slimmekoppen/agent
+# One process on purpose: live run channels and rate limits live in memory.
+ExecStart=/srv/slimmekoppen/agent/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8010 --proxy-headers
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

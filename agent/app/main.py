@@ -1,0 +1,224 @@
+"""HTTP API: start a demo run, stream its live log (SSE), collect leads."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import re
+import secrets
+from typing import Any
+
+from sse_starlette.sse import EventSourceResponse
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.cors import CORSMiddleware
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+
+from .config import settings
+from .events import Channels
+from .graph import build_graph
+from .llm import LLM
+from .prompts import TASK_LABELS
+from .runner import Runner
+from .safety import UnsafeUrl, assert_public_host, hash_ip, lead_limiter, normalize_website, run_limiter
+from .store import make_store
+from .tools.documents import ALLOWED_EXT
+from .tools.web import close_crawler
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("slimmekoppen")
+
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def err(msg: str, status: int = 400) -> JSONResponse:
+    return JSONResponse({"error": msg}, status_code=status)
+
+
+def client_ip(request: Request) -> str:
+    return (
+        request.headers.get("x-real-ip")
+        or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        or (request.client.host if request.client else "unknown")
+    )
+
+
+async def health(request: Request) -> JSONResponse:
+    return JSONResponse({"ok": True, "model": settings.model, "llm": bool(settings.deepinfra_api_key)})
+
+
+async def create_run(request: Request) -> JSONResponse:
+    app = request.app.state
+    if not run_limiter.allow(hash_ip(client_ip(request))):
+        return err("Je hebt de demo het afgelopen uur al een paar keer gebruikt. Plan gerust een gesprek, dan laten we meer zien!", 429)
+
+    form = await request.form(max_files=1, max_fields=10)
+    task = str(form.get("task") or "")
+    if task not in TASK_LABELS:
+        return err("Kies een taak.")
+    try:
+        website = normalize_website(str(form.get("website") or ""))
+        await assert_public_host(website)
+    except UnsafeUrl as e:
+        return err(str(e))
+
+    text = str(form.get("text") or "").strip()[:12000]
+    upload: tuple[str, bytes] | None = None
+    f = form.get("file")
+    if f is not None and hasattr(f, "read") and getattr(f, "filename", ""):
+        name = str(f.filename)[-120:]
+        ext = ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""
+        if ext not in ALLOWED_EXT:
+            return err("Dit bestandstype wordt niet ondersteund. Gebruik pdf, docx, xlsx, txt, eml of een foto.")
+        data = await f.read(settings.max_upload_mb * 1024 * 1024 + 1)
+        if len(data) > settings.max_upload_mb * 1024 * 1024:
+            return err(f"Het bestand is groter dan {settings.max_upload_mb} MB.")
+        if data:
+            upload = (name, data)
+    await form.close()
+
+    if task != "research" and not text and not upload:
+        return err("Plak een bericht, beschrijf de taak of upload een document.")
+
+    try:
+        utm = json.loads(str(form.get("utm") or "{}"))
+        utm = {k: str(v)[:100] for k, v in utm.items() if k in ("source", "medium", "campaign", "content", "ref")}
+    except (ValueError, AttributeError):
+        utm = {}
+
+    run_id = secrets.token_urlsafe(12)
+    await app.store.create_run({"id": run_id, "task": task, "website": website,
+                                "ip_hash": hash_ip(client_ip(request)), "utm": utm})
+    app.channels.create(run_id)
+    app.runner.start(
+        run_id,
+        {"task": task, "website": website, "user_text": text, "doc_name": upload[0] if upload else ""},
+        upload,
+    )
+    log.info("run %s started: %s %s", run_id, task, website)
+    return JSONResponse({"run_id": run_id, "website": website, "task": task}, status_code=201)
+
+
+async def get_run(request: Request) -> JSONResponse:
+    run = await request.app.state.store.get_run(request.path_params["run_id"])
+    if not run:
+        return err("Niet gevonden", 404)
+    run.pop("ip_hash", None)
+    run.pop("created_at", None)
+    return JSONResponse(run)
+
+
+async def run_events(request: Request) -> Any:
+    run_id = request.path_params["run_id"]
+    app = request.app.state
+    after = int(request.headers.get("last-event-id") or request.query_params.get("after") or -1)
+    ch = app.channels.get(run_id)
+
+    async def gen():
+        if ch is None:  # finished before a restart: replay from the database
+            if not await app.store.get_run(run_id):
+                yield {"event": "message", "data": json.dumps({"kind": "error", "message": "Onbekende demo"})}
+                return
+            for e in await app.store.get_events(run_id):
+                if e["seq"] > after:
+                    yield {"id": str(e["seq"]), "event": "message", "data": json.dumps(e, ensure_ascii=False)}
+            return
+        async for e in ch.subscribe(after):
+            if await request.is_disconnected():
+                return
+            yield {"id": str(e["seq"]), "event": "message", "data": json.dumps(e, ensure_ascii=False)}
+
+    return EventSourceResponse(gen(), ping=10, headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"})
+
+
+async def create_lead(request: Request) -> JSONResponse:
+    if not lead_limiter.allow(hash_ip(client_ip(request))):
+        return err("Te veel aanvragen, probeer het later nog eens.", 429)
+    try:
+        body = await request.json()
+    except ValueError:
+        return err("Ongeldige aanvraag")
+    if body.get("hp"):  # honeypot field
+        return JSONResponse({"ok": True})
+
+    def s(key: str, n: int = 200) -> str | None:
+        v = str(body.get(key) or "").strip()[:n]
+        return v or None
+
+    name, email = s("name", 120), s("email", 200)
+    if not name or not email or not EMAIL_RE.match(email):
+        return err("Vul je naam en een geldig e-mailadres in.")
+    if not body.get("consent"):
+        return err("Geef toestemming zodat we contact met je mogen opnemen.")
+    roi = body.get("roi") if isinstance(body.get("roi"), dict) else None
+    lead_id = await request.app.state.store.add_lead({
+        "name": name, "email": email, "phone": s("phone", 40), "company": s("company", 160),
+        "website": s("website", 200), "interest": s("interest", 60), "message": s("message", 4000),
+        "run_id": s("run_id", 40), "roi": roi, "source": s("source", 120),
+    })
+    log.info("lead %s: %s (%s)", lead_id, email, body.get("interest"))
+    return JSONResponse({"ok": True, "id": lead_id}, status_code=201)
+
+
+def _admin(request: Request) -> bool:
+    token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+    return bool(settings.admin_token) and secrets.compare_digest(token, settings.admin_token)
+
+
+async def list_leads(request: Request) -> JSONResponse:
+    if not _admin(request):
+        return err("Niet toegestaan", 401)
+    return JSONResponse({"leads": await request.app.state.store.list_leads(), **await request.app.state.store.stats()})
+
+
+@contextlib.asynccontextmanager
+async def lifespan(app: Starlette):
+    store = make_store(settings.database_url)
+    await store.init()
+    channels = Channels(store)
+    llm = LLM()
+    app.state.store = store
+    app.state.channels = channels
+    app.state.runner = Runner(store, channels, llm, build_graph())
+
+    async def purge_loop() -> None:
+        while True:
+            with contextlib.suppress(Exception):
+                await store.purge(settings.retention_days)
+            await asyncio.sleep(3600)
+
+    purger = asyncio.create_task(purge_loop())
+    if not settings.database_url:
+        log.warning("DATABASE_URL not set — using in-memory storage (dev only)")
+    try:
+        yield
+    finally:
+        purger.cancel()
+        await close_crawler()
+        await llm.aclose()
+        await store.close()
+
+
+middleware = []
+if settings.cors_origins:
+    middleware.append(Middleware(
+        CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
+        allow_methods=["GET", "POST"], allow_headers=["*"],
+    ))
+
+app = Starlette(
+    routes=[
+        Route("/health", health),
+        Route("/runs", create_run, methods=["POST"]),
+        Route("/runs/{run_id}", get_run),
+        Route("/runs/{run_id}/events", run_events),
+        Route("/leads", create_lead, methods=["POST"]),
+        Route("/admin/leads", list_leads),
+    ],
+    middleware=middleware,
+    lifespan=lifespan,
+)

@@ -1,0 +1,73 @@
+name: Test, build & deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      # Agent smoke test: fake LLM + fake web, so no API key and no heavy deps needed
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Agent smoke test
+        working-directory: agent
+        run: |
+          pip install --quiet starlette sse-starlette uvicorn python-multipart
+          python -m tests.smoke
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install web dependencies
+        working-directory: web
+        run: npm install --no-audit --no-fund
+      - name: Type check
+        working-directory: web
+        run: npx tsc --noEmit
+      - name: Build web
+        working-directory: web
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'https://slimmekoppen.nl' }}
+          NEXT_PUBLIC_BOOKING_URL: ${{ vars.NEXT_PUBLIC_BOOKING_URL }}
+          NEXT_PUBLIC_CONTACT_EMAIL: ${{ vars.NEXT_PUBLIC_CONTACT_EMAIL || 'hallo@slimmekoppen.nl' }}
+
+      - name: Upload to server
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER || 'root' }}
+        run: |
+          mkdir -p ~/.ssh
+          if printf '%s' "$SSH_KEY" | grep -q "BEGIN"; then
+            printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_deploy
+          else
+            printf '%s' "$SSH_KEY" | tr -d '\r\n ' | base64 -d > ~/.ssh/id_deploy
+          fi
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          rsync -az --delete \
+            --exclude '.git/' --exclude '.github/' \
+            --exclude '.env' --exclude '.env.*.local' \
+            --exclude 'agent/.venv/' --exclude '__pycache__/' \
+            --exclude 'web/.next/cache/' \
+            -e "ssh -i ~/.ssh/id_deploy" \
+            ./ "$SSH_USER@$SSH_HOST:/srv/slimmekoppen/"
+
+      - name: Install & restart
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER || 'root' }}
+        run: ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" 'bash /srv/slimmekoppen/scripts/after-deploy.sh'

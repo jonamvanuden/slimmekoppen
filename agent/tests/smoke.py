@@ -1,0 +1,292 @@
+"""End-to-end smoke test with a fake LLM and fake website — no network, no API key.
+
+    python -m tests.smoke
+
+If langgraph/httpx are not installed (e.g. a bare CI box), tiny stand-ins are used so the
+node logic, the HTTP API and the SSE stream can still be exercised.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+import threading
+import time
+import types
+import urllib.request
+import uuid
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+# ------------------------------------------------------------- stand-ins for missing deps
+def _install_stubs() -> None:
+    try:
+        import httpx  # noqa: F401
+    except ImportError:
+        m = types.ModuleType("httpx")
+
+        class _E(Exception): ...
+
+        m.HTTPError = _E
+        m.AsyncClient = object
+        m.Timeout = lambda *a, **k: None
+        sys.modules["httpx"] = m
+
+    try:
+        import langgraph.graph  # noqa: F401
+        import langchain_core.runnables  # noqa: F401
+    except ImportError:
+        START, END = "__start__", "__end__"
+
+        class StateGraph:
+            def __init__(self, _schema):
+                self.nodes, self.edges, self.cond = {}, {}, {}
+
+            def add_node(self, name, fn):
+                self.nodes[name] = fn
+
+            def add_edge(self, a, b):
+                self.edges[a] = b
+
+            def add_conditional_edges(self, a, fn, _targets):
+                self.cond[a] = fn
+
+            def compile(self):
+                g = self
+
+                class C:
+                    async def ainvoke(self, state, config):
+                        state = dict(state)
+                        cur, steps = g.edges[START], 0
+                        while cur != END:
+                            steps += 1
+                            assert steps < config.get("recursion_limit", 25), "recursion"
+                            state.update(await g.nodes[cur](state, config) or {})
+                            cur = g.cond[cur](state) if cur in g.cond else g.edges[cur]
+                        return state
+
+                return C()
+
+        lg = types.ModuleType("langgraph")
+        lgg = types.ModuleType("langgraph.graph")
+        lgg.StateGraph, lgg.START, lgg.END = StateGraph, START, END
+        sys.modules["langgraph"], sys.modules["langgraph.graph"] = lg, lgg
+        lc = types.ModuleType("langchain_core")
+        lcr = types.ModuleType("langchain_core.runnables")
+        lcr.RunnableConfig = dict
+        sys.modules["langchain_core"], sys.modules["langchain_core.runnables"] = lc, lcr
+
+
+_install_stubs()
+
+from app import graph as G  # noqa: E402
+from app.tools.web import Page  # noqa: E402
+
+
+# ------------------------------------------------------------- fakes
+class FakeLLM:
+    def __init__(self) -> None:
+        self.reviews = 0
+
+    async def json(self, prompt: str, **kw):
+        if "bedrijfsprofiel op" in prompt:
+            return {"bedrijfsnaam": "Installatiebedrijf De Vries", "sector": "installatiebedrijf", "plaats": "Zwolle",
+                    "diensten": ["cv-ketels", "warmtepompen", "onderhoud"], "aanspreekvorm": "je",
+                    "toon": "informeel en behulpzaam",
+                    "prijzen": [{"omschrijving": "Onderhoud cv-ketel", "prijs": "€ 95", "eenheid": "beurt", "bron_url": "x"}],
+                    "zoektermen_concurrenten": ["installatiebedrijf Zwolle"]}
+        if "kwaliteitscontroleur" in prompt:
+            self.reviews += 1
+            return {"score": 5 if self.reviews == 1 else 9, "goed": ["Alle vragen beantwoord"],
+                    "problemen": ["Prijs niet als indicatief gemarkeerd"] if self.reviews == 1 else [],
+                    "verbeteropdracht": "Markeer de prijs als indicatief." if self.reviews == 1 else None}
+        if "handmatig_minuten" in prompt:
+            return {"handmatig_minuten": "20", "aantal_per_maand": 150, "uitleg": "Veel prijsvragen."}
+        if "Stel een offerte op" in prompt:
+            return {"titel": "Offerte warmtepomp", "inleiding": "Bedankt!", "regels": [
+                {"omschrijving": "Hybride warmtepomp", "aantal": 1, "eenheid": "st", "prijs_per_eenheid": "4.250,00", "prijsbron": "indicatief"},
+                {"omschrijving": "Onderhoud cv-ketel", "aantal": 2, "eenheid": "beurt", "prijs_per_eenheid": 95, "prijsbron": "website"}],
+                "voorwaarden": ["Betaling binnen 14 dagen"], "geldigheid_dagen": 30, "aannames": ["Bestaande cv blijft"]}
+        if "Schrijf namens" in prompt:
+            return {"onderwerp": "Re: onderhoud", "antwoord": "Hoi Sanne,\n\nDank je wel!", "interne_notities": ["Agenda checken"]}
+        if "documenttype" in prompt:
+            return {"documenttype": "factuur", "samenvatting": "Factuur van X.", "velden": [{"veld": "Nummer", "waarde": "F-1"}],
+                    "regels": [{"omschrijving": "Pomp | groot", "aantal": "1", "prijs": "10", "totaal": "10"}],
+                    "actiepunten": ["Betalen voor 1-1"]}
+        return {"samenvatting": "Klant vraagt naar onderhoud", "vragen": ["Wat kost onderhoud?"], "emotie": "neutraal",
+                "gevraagd": [{"omschrijving": "warmtepomp", "aantal": 1}], "focus": "algemeen", "vragen_": []}
+
+    async def chat(self, prompt: str, **kw):
+        return "## Samenvatting\nPrima.\n\n## Concurrentievergelijking\n| Bedrijf | Aanbod |\n|---|---|\n| A | B |"
+
+    async def aclose(self):
+        pass
+
+
+async def fake_read_site(url, max_pages=5, on_page=None):
+    pages = [Page(url, "Home – De Vries", "Wij installeren cv-ketels. " * 40), Page(url + "prijzen", "Prijzen", "Onderhoud € 95 " * 30)]
+    for p in pages[:max_pages]:
+        if on_page:
+            await on_page(p)
+    return pages[:max_pages]
+
+
+async def fake_find(queries, own, limit=4):
+    from app.tools.search import Hit
+    return [Hit("Concurrent BV", "https://concurrent.nl/", "Ook installateur")]
+
+
+async def fake_doc(name, data):
+    return "FACTUUR F-1\n| a | b |\n|---|---|\n| 1 | 2 |"
+
+
+G.read_site = fake_read_site
+G.find_competitors = fake_find
+G.document_to_text = fake_doc
+
+
+# ------------------------------------------------------------- graph-level tests
+async def run_graph(task: str, text: str = "", upload=None):
+    from app.events import Channels
+    from app.runner import Runner
+    from app.store import MemoryStore
+
+    store = MemoryStore()
+    channels = Channels(store)
+    runner = Runner(store, channels, FakeLLM(), G.build_graph())
+    rid = uuid.uuid4().hex
+    await store.create_run({"id": rid, "task": task, "website": "https://devries.nl/"})
+    ch = channels.create(rid)
+    runner.start(rid, {"task": task, "website": "https://devries.nl/", "user_text": text,
+                       "doc_name": upload[0] if upload else ""}, upload)
+    events = [e async for e in ch.subscribe()]
+    return events, await store.get_run(rid)
+
+
+async def graph_tests() -> None:
+    ev, run = await run_graph("quote", "Graag offerte voor een hybride warmtepomp en 2x onderhoud")
+    kinds = [e["kind"] for e in ev]
+    assert kinds[-1] == "done", (kinds, ev[-1])
+    res = run["result"]
+    assert res["kind"] == "quote"
+    assert res["data"]["subtotaal"] == 4440.0, res["data"]
+    assert res["data"]["totaal_incl"] == round(4440 * 1.21, 2)
+    assert "€ 5.372,40" in res["markdown"], res["markdown"]
+    assert sum(1 for e in ev if e["kind"] == "step" and e["step"] == "execute" and e["data"]["status"] == "start") == 2, "revision loop"
+    assert run["roi"]["manual_minutes"] == 20 and run["roi"]["per_month"] == 150
+    print("✓ quote  —", len(ev), "events, revised once, totals", res["data"]["totaal_incl"])
+
+    ev, run = await run_graph("inquiry", "Hoi, wat kost onderhoud van mijn ketel? Groet, Sanne")
+    assert ev[-1]["kind"] == "done" and "Onderwerp" in run["result"]["markdown"]
+    print("✓ inquiry")
+
+    ev, run = await run_graph("document", "", ("factuur.pdf", b"%PDF-fake"))
+    assert ev[-1]["kind"] == "done", ev[-1]
+    assert any(e["step"] == "document" for e in ev)
+    assert "Pomp / groot" in run["result"]["markdown"]  # pipe escaped in table cell
+    print("✓ document")
+
+    ev, run = await run_graph("research")
+    assert ev[-1]["kind"] == "done" and any(e["step"] == "competitors" for e in ev)
+    print("✓ research")
+
+
+# ------------------------------------------------------------- HTTP + SSE test
+def http_test() -> None:
+    import uvicorn
+
+    os.environ.pop("DATABASE_URL", None)
+    from app import main as M
+    from app import safety
+
+    async def ok_host(url):  # don't hit DNS in tests
+        return None
+
+    M.assert_public_host = ok_host
+    M.LLM = FakeLLM  # type: ignore[assignment]
+    safety.run_limiter.limit = 100
+
+    cfg = uvicorn.Config(M.app, host="127.0.0.1", port=8765, log_level="warning")
+    server = uvicorn.Server(cfg)
+    th = threading.Thread(target=server.run, daemon=True)
+    th.start()
+    for _ in range(50):
+        if server.started:
+            break
+        time.sleep(0.1)
+
+    boundary = "----sk" + uuid.uuid4().hex
+    fields = {"task": "inquiry", "website": "devries.nl", "text": "Wat kost onderhoud?"}
+    body = b"".join(
+        f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields.items()
+    ) + f"--{boundary}--\r\n".encode()
+    req = urllib.request.Request("http://127.0.0.1:8765/runs", data=body,
+                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    run = json.loads(urllib.request.urlopen(req).read())
+    assert run["website"] == "https://devries.nl/", run
+
+    kinds = []
+    with urllib.request.urlopen(f"http://127.0.0.1:8765/runs/{run['run_id']}/events", timeout=20) as r:
+        for line in r:
+            line = line.decode().strip()
+            if line.startswith("data:"):
+                e = json.loads(line[5:])
+                kinds.append(e["kind"])
+                if e["kind"] in ("done", "error"):
+                    break
+    assert kinds[-1] == "done", kinds
+    assert "source" in kinds and "result" in kinds and "roi" in kinds
+
+    # replay after completion
+    with urllib.request.urlopen(f"http://127.0.0.1:8765/runs/{run['run_id']}/events?after=3", timeout=10) as r:
+        replay = [json.loads(l.decode()[5:]) for l in r if l.startswith(b"data:")]
+    assert replay[0]["seq"] == 4 and replay[-1]["kind"] == "done"
+
+    bad = urllib.request.Request("http://127.0.0.1:8765/leads", data=json.dumps({"name": "A", "email": "nope"}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(bad)
+        raise AssertionError("invalid lead accepted")
+    except urllib.error.HTTPError as e:
+        assert e.code == 400
+    good = urllib.request.Request("http://127.0.0.1:8765/leads", data=json.dumps(
+        {"name": "Sanne", "email": "s@x.nl", "consent": True, "run_id": run["run_id"], "roi": {"a": 1}}).encode(),
+        headers={"Content-Type": "application/json"})
+    assert json.loads(urllib.request.urlopen(good).read())["ok"]
+
+    server.should_exit = True
+    th.join(timeout=5)
+    print(f"✓ http + sse — {len(kinds)} live events, replay ok, leads ok")
+
+
+def unit_tests() -> None:
+    from app.safety import UnsafeUrl, normalize_website
+
+    assert normalize_website("Bakkerij-Jansen.nl") == "https://bakkerij-jansen.nl/"
+    for bad in ("localhost:3000", "http://10.0.0.1/", "ftp://x.nl", "https://x.nl:8080/", "intranet.local"):
+        try:
+            normalize_website(bad)
+            raise AssertionError(bad)
+        except UnsafeUrl:
+            pass
+    from app.tools.web import pick_links
+
+    picked = pick_links("https://x.nl/", ["/blog/2024/05/post", "/prijzen", "https://other.nl/a", "/over-ons", "/login", "#top", "/prijzen/"], 3)
+    assert picked[0] == "https://x.nl/prijzen" and "https://x.nl/over-ons" in picked and len(picked) == 2, picked
+    from app.llm import parse_json, strip_thinking
+
+    assert parse_json('```json\n{"a": 1}\n```') == {"a": 1}
+    assert parse_json('Sure! {"a": 2} hope this helps') == {"a": 2}
+    assert strip_thinking("<think>hmm</think>Hoi") == "Hoi"
+    assert G.eur(1234.5) == "€ 1.234,50"
+    print("✓ unit")
+
+
+if __name__ == "__main__":
+    unit_tests()
+    asyncio.run(graph_tests())
+    http_test()
+    print("all good")
