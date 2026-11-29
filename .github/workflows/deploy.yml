@@ -93,7 +93,11 @@ jobs:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER || 'root' }}
           DEMO_SITE: ${{ inputs.demo_site || 'svmbouw.nl' }}
-        run: ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" "cd /srv/slimmekoppen/agent && timeout 1500 .venv/bin/python ../e2e/all_demos.py '$DEMO_SITE' nl"
+        run: |
+          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" "cd /srv/slimmekoppen/agent && timeout 1500 .venv/bin/python ../e2e/all_demos.py '$DEMO_SITE' nl" || rc=$?
+          echo "---- agent log (LLM timings, crawling, warnings)"
+          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" "journalctl -u slimmekoppen-agent --since '-30 min' --no-pager -o cat | grep -E 'LLM|read_site|crawl4ai|fetch |TLS|WARNING|ERROR|Traceback' | tail -150" || true
+          exit ${rc:-0}
 
       # Opens the live site in a real browser and presses every button/link on every skin,
       # plus one real demo run. Fails the workflow if anything is broken.

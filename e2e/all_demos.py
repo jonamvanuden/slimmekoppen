@@ -63,6 +63,16 @@ async def start(c: httpx.AsyncClient, task: str, **form: str) -> str:
     return r.json()["run_id"]
 
 
+def timeline(events: list[dict], only_steps: bool = False) -> str:
+    out = []
+    for e in events:
+        if only_steps and e.get("kind") not in ("step", "warn", "error", "queue"):
+            continue
+        t = e.get("t", 0) / 1000
+        out.append(f"    {t:6.1f}s {e.get('kind', ''):<6} {str(e.get('message', ''))[:150]}")
+    return "\n".join(out)
+
+
 def preview(result: dict, n: int = 9) -> str:
     md = (result.get("markdown") or "").strip().splitlines()
     return "\n".join("      " + x[:160] for x in md[:n] if x.strip())
@@ -93,7 +103,8 @@ async def run_demo(c: httpx.AsyncClient, sem: asyncio.Semaphore, demo: dict, pro
                 row["note"] = f"{data.get('chunks')} blokken · vraag ‘{q}’ → {ans.get('answer', '')[:140]!r} · {len(ans.get('sources') or [])} bron(nen)"
             if kind == "campaign":
                 row["note"] = f"landing: {(data.get('landing') or {}).get('kop', '')[:80]!r}"
-            print(f"\n■ {demo['id']} — {status} in {row['secs']}s — {row['title']}")
+            print(f"\n■ {demo['id']} — {status} in {row['secs']}s — {row['title']}  (run {rid})")
+            print(timeline(events, only_steps=True))
             for f in facts:
                 print(f"    • {f[:170]}")
             for w in warns[:4]:
@@ -114,8 +125,9 @@ async def main() -> int:
         t0 = time.time()
         pid = await start(c, "profile", website=SITE, text="")
         status, result, events = await follow(c, pid)
+        print(f"step 1 run {pid}:\n" + timeline(events))
         if status != "done" or result.get("kind") != "profile":
-            print("step 1 failed:", status, [e["message"] for e in events if e.get("kind") in ("warn", "error")])
+            print("step 1 failed:", status)
             return 1
         data = result["data"]
         p = data["profile"]
