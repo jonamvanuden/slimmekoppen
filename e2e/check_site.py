@@ -20,8 +20,8 @@ from urllib.parse import urljoin, urlparse
 from playwright.async_api import Page, async_playwright, expect
 
 SITE = os.environ.get("SITE", "slimmekoppenzonderkoppijn.nl")
-HOSTS = [SITE, f"sanne.{SITE}", f"henk.{SITE}", f"noor.{SITE}", f"felix.{SITE}"]
-EXPECTED_SKIN = {SITE: "default", f"sanne.{SITE}": "sanne", f"henk.{SITE}": "henk", f"noor.{SITE}": "noor", f"felix.{SITE}": "felix"}
+HOSTS = [SITE, f"sanne.{SITE}", f"henk.{SITE}", f"noor.{SITE}", f"felix.{SITE}", f"stella.{SITE}"]
+EXPECTED_SKIN = {SITE: "default", f"sanne.{SITE}": "sanne", f"henk.{SITE}": "henk", f"noor.{SITE}": "noor", f"felix.{SITE}": "felix", f"stella.{SITE}": "stella"}
 DUTCH_LEFTOVERS = ["Plan een gesprek", "Probeer het", "Voorbeeld invullen", "jouw ", "Klantvraag", "Offerte", "Besparing", "Prijzen"]
 RUN_DEMO = os.environ.get("RUN_DEMO") == "1"
 

@@ -96,7 +96,7 @@ if [ ! -f /etc/nginx/sites-available/slimmekoppen ]; then
   ln -sf ../sites-available/slimmekoppen /etc/nginx/sites-enabled/slimmekoppen
   nginx -t && systemctl reload nginx
 fi
-# Subdomains = skins (sanne/henk/noor). Make sure nginx answers for all of them.
+# Subdomains = skins (sanne/henk/noor/felix/stella). Make sure nginx answers for all of them.
 if ! grep -q '\*\.slimmekoppenzonderkoppijn.nl' /etc/nginx/sites-available/slimmekoppen; then
   sed -i 's/server_name slimmekoppenzonderkoppijn.nl[^;]*;/server_name slimmekoppenzonderkoppijn.nl *.slimmekoppenzonderkoppijn.nl;/' /etc/nginx/sites-available/slimmekoppen
   nginx -t && systemctl reload nginx
@@ -105,7 +105,7 @@ fi
 # TLS for every name that already resolves; re-run (expanding the cert) whenever that set grows.
 if command -v certbot >/dev/null 2>&1; then
   NAMES=""
-  for n in "$DOMAIN" "www.$DOMAIN" "sanne.$DOMAIN" "henk.$DOMAIN" "noor.$DOMAIN" "felix.$DOMAIN"; do
+  for n in "$DOMAIN" "www.$DOMAIN" "sanne.$DOMAIN" "henk.$DOMAIN" "noor.$DOMAIN" "felix.$DOMAIN" "stella.$DOMAIN"; do
     getent hosts "$n" >/dev/null 2>&1 && NAMES="$NAMES $n"
   done
   NAMES="${NAMES# }"
@@ -143,7 +143,7 @@ grep -q '^DEEPINFRA_API_KEY=.\+' agent/.env || echo "⚠️  DEEPINFRA_API_KEY i
 
 # ------------------------------------------------------------------ verify nginx routing per (sub)domain (works before DNS)
 echo "🔎 nginx: $(grep -m1 -o 'server_name[^;]*' /etc/nginx/sites-available/slimmekoppen)"
-for n in "$DOMAIN" "www.$DOMAIN" "sanne.$DOMAIN" "henk.$DOMAIN" "noor.$DOMAIN" "felix.$DOMAIN"; do
+for n in "$DOMAIN" "www.$DOMAIN" "sanne.$DOMAIN" "henk.$DOMAIN" "noor.$DOMAIN" "felix.$DOMAIN" "stella.$DOMAIN"; do
   # follow the http→https redirect, but keep talking to this server
   got=$(curl -sL -m 10 --resolve "$n:80:127.0.0.1" --resolve "$n:443:127.0.0.1" "http://$n/" | grep -o 'data-skin="[a-z]*"' | head -1 || true)
   api=$(curl -sL -m 10 -o /dev/null -w '%{http_code}' --resolve "$n:80:127.0.0.1" --resolve "$n:443:127.0.0.1" "http://$n/agent/health" || true)
@@ -152,12 +152,12 @@ for n in "$DOMAIN" "www.$DOMAIN" "sanne.$DOMAIN" "henk.$DOMAIN" "noor.$DOMAIN" "
   echo "   $n → ${got:-NO SKIN} · api $api · dns ${dns:-NONE} · https ${cert:+ok}"
 done
 # skin resolution straight against the web app: bare domain, www and unknown subdomains → default
-for pair in "$DOMAIN:default" "www.$DOMAIN:default" "onbekend-$RANDOM.$DOMAIN:default" "sanne.$DOMAIN:sanne" "henk.$DOMAIN:henk" "noor.$DOMAIN:noor" "felix.$DOMAIN:felix"; do
+for pair in "$DOMAIN:default" "www.$DOMAIN:default" "onbekend-$RANDOM.$DOMAIN:default" "sanne.$DOMAIN:sanne" "henk.$DOMAIN:henk" "noor.$DOMAIN:noor" "felix.$DOMAIN:felix" "stella.$DOMAIN:stella"; do
   h=${pair%%:*}; want=${pair##*:}
   got=$(curl -s -m 10 -H "Host: $h" http://127.0.0.1:3047/ | grep -o 'data-skin="[a-z]*"' | head -1 | cut -d'"' -f2 || true)
   [ "$got" = "$want" ] || { echo "   skin for $h: expected $want, got ${got:-nothing}"; exit 1; }
 done
-echo "   skins: bare/www/unknown → default · sanne · henk · noor · felix ✓"
+echo "   skins: bare/www/unknown → default · sanne · henk · noor · felix · stella ✓"
 
 # ------------------------------------------------------------------ verify the admin dashboard renders (logged in)
 unq() { sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }

@@ -63,7 +63,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export async function generateViewport(): Promise<Viewport> {
   // the original orange look keeps its orange browser bar; the other skins keep theirs
-  return { themeColor: (await getSkin()) === "default" ? "#ff5a1f" : "#0b1a3a" };
+  const skin = await getSkin();
+  return { themeColor: skin === "default" ? "#ff5a1f" : skin === "stella" ? "#a85a85" : "#0b1a3a" };
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

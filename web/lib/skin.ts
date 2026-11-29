@@ -1,19 +1,20 @@
 /**
- * One site, five looks. The subdomain picks the skin:
+ * One site, six looks. The subdomain picks the skin:
  *   <domain>        — default: the original SlimmeKoppen look (orange, clean cards, laptop hero) — also any unknown subdomain
  *   sanne.<domain>  — Sanne, the robot colleague (navy + electric blue)
  *   henk.<domain>   — a team of illustrated digital colleagues, the live log is a chat
  *   noor.<domain>   — "werkbon": bold print/poster look, the live log prints like a receipt
  *   felix.<domain>  — German site; Felix, black/red/gold
+ *   stella.<domain> — Stella: warm, soft mauve/rose on cream, photo hero, calm editorial type
  * Locally: henk.localhost:3047 works, or set SKIN=henk.
  */
 import type { Lang } from "./i18n";
 
-export type Skin = "default" | "sanne" | "henk" | "noor" | "felix";
-export const SKINS: Skin[] = ["default", "sanne", "henk", "noor", "felix"];
+export type Skin = "default" | "sanne" | "henk" | "noor" | "felix" | "stella";
+export const SKINS: Skin[] = ["default", "sanne", "henk", "noor", "felix", "stella"];
 
 /** felix.<domain> is the German-language site. */
-export const LANG_OF: Record<Skin, Lang> = { default: "nl", sanne: "nl", henk: "nl", noor: "nl", felix: "de" };
+export const LANG_OF: Record<Skin, Lang> = { default: "nl", sanne: "nl", henk: "nl", noor: "nl", felix: "de", stella: "nl" };
 
 export function skinFromHost(host: string | null | undefined): Skin {
   const forced = process.env.SKIN as Skin | undefined;
@@ -58,5 +59,12 @@ export const HERO: Record<Skin, { eyebrow: string; before: string; highlight: st
     highlight: "Ihr digitaler Mitarbeiter",
     lead: "Keine komplizierten KI-Geschichten. Keine endlosen Beratungsprojekte. Einfach ein digitaler Mitarbeiter, der echte Arbeit erledigt. Testen Sie es selbst – mit Ihrem eigenen Unternehmen.",
     cta: "Felix eine Aufgabe geben",
+  },
+  stella: {
+    eyebrow: "Jouw AI-partner voor slimmer werken",
+    before: "Denk verder.",
+    highlight: "Bouw sneller.",
+    lead: "Stella is je digitale collega voor klantvragen, offertes, papierwerk en marktonderzoek. Gemaakt voor ondernemers die meer gedaan willen krijgen, met minder moeite.",
+    cta: "Probeer het gratis",
   },
 };

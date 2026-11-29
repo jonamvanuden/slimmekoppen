@@ -96,8 +96,8 @@ const host = (url: string) => {
   }
 };
 
-const CONSOLE_TITLE: Partial<Record<string, string>> = { sanne: "Sanne · live", henk: "Chat", noor: "Werkbon", felix: "Felix · live" };
-const FACE: Partial<Record<string, string>> = { sanne: "/sanne/sanne-face.webp", felix: "/felix/felix-face.webp" };
+const CONSOLE_TITLE: Partial<Record<string, string>> = { sanne: "Sanne · live", henk: "Chat", noor: "Werkbon", felix: "Felix · live", stella: "Stella · live" };
+const FACE: Partial<Record<string, string>> = { sanne: "/sanne/sanne-face.webp", felix: "/felix/felix-face.webp", stella: "/stella/stella-face.webp" };
 
 // ------------------------------------------------------------------ one live run (profile or demo)
 
@@ -235,7 +235,7 @@ export default function DemoStudio() {
 
   /** Name of the colleague doing the work, for skins that have one. */
   const workerFor = (task: string) =>
-    skin === "henk" ? personaFor(task).name : skin === "sanne" ? "Sanne" : skin === "felix" ? "Felix" : null;
+    skin === "henk" ? personaFor(task).name : skin === "sanne" ? "Sanne" : skin === "felix" ? "Felix" : skin === "stella" ? "Stella" : null;
 
   // demos in the order step 1 recommended them
   const ranked = useMemo(() => {

@@ -5,6 +5,7 @@ import HeroHenk from "@/components/HeroHenk";
 import HeroNoor from "@/components/HeroNoor";
 import HeroSanne from "@/components/HeroSanne";
 import HeroScreen from "@/components/HeroScreen";
+import HeroStella from "@/components/HeroStella";
 import RoiCalculator from "@/components/RoiCalculator";
 import { ArrowRight, Chat, Check, FileScan, Play, Quote, Radar, Shield, Star, Target } from "@/components/icons";
 import { CONTENT, type IconKey } from "@/lib/content";
@@ -32,6 +33,8 @@ export default async function Home() {
         <HeroSanne />
       ) : skin === "felix" ? (
         <HeroFelix />
+      ) : skin === "stella" ? (
+        <HeroStella />
       ) : (
         <section className="hero">
           <div className="container hero-grid">
