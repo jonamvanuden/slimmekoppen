@@ -548,25 +548,25 @@ export default function DemoStudio() {
 }
 
 function LogLine({ e, t }: { e: RunEvent; t: Dict }) {
-  const t = <span className="ln-t">{mmss(e.t)}</span>;
+  const stamp = <span className="ln-t">{mmss(e.t)}</span>;
   if (e.kind === "step" && e.data?.status === "start")
     return (
       <li className="ln ln-step">
-        {t}
+        {stamp}
         <span>▸ {e.message}</span>
       </li>
     );
   if (e.kind === "step")
     return (
       <li className="ln ln-ok">
-        {t}
+        {stamp}
         <span>✓ {e.message}</span>
       </li>
     );
   if (e.kind === "source")
     return (
       <li className="ln ln-source">
-        {t}
+        {stamp}
         <span>
           ↗ {fmt(t.l_read, { msg: e.message })}
           {e.data?.words ? <small> · {String(e.data.words)} {t.l_words}</small> : null}
@@ -587,7 +587,7 @@ function LogLine({ e, t }: { e: RunEvent; t: Dict }) {
     e.kind === "result" ? fmt(t.l_result, { msg: e.message }) : e.kind === "roi" ? t.l_roi : e.kind === "done" ? t.l_done : e.message;
   return (
     <li className={`ln ${cls[e.kind] ?? ""}`}>
-      {t}
+      {stamp}
       <span>
         {prefix[e.kind] ?? "·"} {msg}
       </span>
