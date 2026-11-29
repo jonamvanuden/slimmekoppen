@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import time
 from typing import Any, TypedDict
@@ -26,6 +27,7 @@ from .tools.search import find_competitors
 from .tools.web import Page, pages_digest, read_site
 
 VAT = 0.21
+log = logging.getLogger(__name__)
 
 
 class State(TypedDict, total=False):
@@ -137,7 +139,10 @@ async def research_company(state: State, config: RunnableConfig) -> State:
     async def on_page(p: Page) -> None:
         await ch.emit("source", p.title or p.url, url=p.url, words=len(p.text.split()))
 
-    pages = await read_site(state["website"], settings.max_pages, on_page)
+    async def on_status(msg: str) -> None:
+        await ch.emit("log", msg)
+
+    pages = await read_site(state["website"], settings.max_pages, on_page, on_status)
     if not pages:
         await ch.emit("warn", "De website kon niet gelezen worden; ik werk verder met de beschikbare informatie.")
         profile = {"bedrijfsnaam": _company(state), "sector": "onbekend", "prijzen": [], "aanspreekvorm": "u"}
@@ -145,12 +150,14 @@ async def research_company(state: State, config: RunnableConfig) -> State:
         return {"pages": [], "profile": profile}
 
     await ch.emit("log", f"{len(pages)} pagina's gelezen — bedrijfsprofiel opstellen…")
+    t = time.monotonic()
     try:
         profile = await llm.json(
-            P.PROFILE.format(website=state["website"], pages=source("website", pages_digest(pages), 15000)),
-            max_tokens=1300,
+            P.PROFILE.format(website=state["website"], pages=source("website", pages_digest(pages, 2500, 9000), 9500)),
+            max_tokens=900,
             fast=True,
         )
+        log.info("profile LLM %.1fs", time.monotonic() - t)
     except LLMError as e:
         await ch.emit("warn", f"Profiel opstellen lukte niet volledig ({e}).")
         profile = {"bedrijfsnaam": _company(state), "prijzen": []}
@@ -188,7 +195,7 @@ async def research_competitors(state: State, config: RunnableConfig) -> State:
         return {"competitors": []}
 
     async def read_one(h) -> dict[str, str]:
-        pages = await read_site(h.url, max_pages=1)
+        pages = await read_site(h.url, max_pages=1, budget_s=12)
         await ch.emit("source", h.title or h.url, url=h.url, words=sum(len(x.text.split()) for x in pages))
         return {"naam": h.title, "url": h.url, "snippet": h.snippet, "tekst": pages_digest(pages, 2500, 2500)}
 

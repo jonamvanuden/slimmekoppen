@@ -126,7 +126,7 @@ class FakeLLM:
         pass
 
 
-async def fake_read_site(url, max_pages=5, on_page=None):
+async def fake_read_site(url, max_pages=5, on_page=None, on_status=None, budget_s=30):
     pages = [Page(url, "Home – De Vries", "Wij installeren cv-ketels. " * 40), Page(url + "prijzen", "Prijzen", "Onderhoud € 95 " * 30)]
     for p in pages[:max_pages]:
         if on_page:
@@ -285,8 +285,61 @@ def unit_tests() -> None:
     print("✓ unit")
 
 
+def read_site_test() -> None:
+    """Real read_site against a local site (needs real httpx; skipped with the stub)."""
+    import httpx
+
+    if not hasattr(httpx, "Response"):
+        print("- read_site skipped (httpx not installed)")
+        return
+    import http.server
+    import socketserver
+
+    filler = "Wij helpen ondernemers met installatiewerk en onderhoud. " * 20
+    site = {
+        "/": f"<html><title>Home</title><body><p>{filler}</p><a href='/prijzen'>Prijzen</a><a href='/over-ons'>Over</a><a href='/blog/2024/05/x'>b</a></body></html>",
+        "/prijzen": f"<html><title>Prijzen</title><body><p>Onderhoud € 95. {filler}</p></body></html>",
+        "/over-ons": f"<html><title>Over ons</title><body><p>{filler}</p></body></html>",
+    }
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            body = site.get(self.path)
+            if self.path == "/over-ons":
+                time.sleep(0.5)
+            self.send_response(200 if body else 404)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write((body or "nope").encode())
+
+        def log_message(self, *a):
+            pass
+
+    srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), H)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    from app.tools import web
+
+    async def go():
+        seen = []
+
+        async def on_page(p):
+            seen.append(p.title)
+
+        t = time.monotonic()
+        pages = await web.read_site(f"http://127.0.0.1:{port}/", 5, on_page)
+        return pages, seen, time.monotonic() - t
+
+    pages, seen, dt = asyncio.run(go())
+    srv.shutdown()
+    assert [p.title for p in pages] == ["Home", "Prijzen", "Over ons"], [p.title for p in pages]
+    assert dt < 3, dt  # plain HTTP + parallel subpages, no browser
+    print(f"✓ read_site — {len(pages)} pages in {dt:.1f}s without a browser")
+
+
 if __name__ == "__main__":
     unit_tests()
+    read_site_test()
     asyncio.run(graph_tests())
     http_test()
     print("all good")

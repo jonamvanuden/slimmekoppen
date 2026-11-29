@@ -23,7 +23,7 @@ jobs:
       - name: Agent smoke test
         working-directory: agent
         run: |
-          pip install --quiet starlette sse-starlette uvicorn python-multipart
+          pip install --quiet starlette sse-starlette uvicorn python-multipart httpx
           python -m tests.smoke
 
       - uses: actions/setup-node@v4

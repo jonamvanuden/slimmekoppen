@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Awaitable, Callable
@@ -110,7 +111,7 @@ async def _fetch_httpx(client: httpx.AsyncClient, url: str) -> Page | None:
         r = await client.get(url)
         if r.status_code >= 400 or "html" not in r.headers.get("content-type", ""):
             return None
-        return html_to_page(str(r.url), r.text[:2_000_000])
+        return html_to_page(str(r.url), r.text[:800_000])
     except httpx.HTTPError:
         return None
 
@@ -149,7 +150,7 @@ async def _fetch_crawl4ai(url: str) -> Page | None:
         url=url,
         config=CrawlerRunConfig(
             cache_mode=CacheMode.BYPASS,
-            page_timeout=20_000,
+            page_timeout=15_000,
             excluded_tags=["nav", "footer", "script", "style", "form"],
             remove_overlay_elements=True,
             verbose=False,
@@ -168,37 +169,80 @@ async def _fetch_crawl4ai(url: str) -> Page | None:
 OnPage = Callable[[Page], Awaitable[None]]
 
 
-async def read_site(start_url: str, max_pages: int = 5, on_page: OnPage | None = None) -> list[Page]:
-    """Homepage + the most informative internal pages. Never raises; returns what it could read."""
-    use_c4a = True
+OnStatus = Callable[[str], Awaitable[None]]
 
-    async def fetch(url: str, client: httpx.AsyncClient) -> Page | None:
-        nonlocal use_c4a
-        if use_c4a:
-            try:
-                page = await asyncio.wait_for(_fetch_crawl4ai(url), timeout=35)
-                if page and len(page.text) > 200:
-                    return page
-            except Exception as e:  # noqa: BLE001 — browser missing, timeout, etc.
-                log.warning("crawl4ai failed for %s: %s — falling back to httpx", url, e)
-                use_c4a = False
-        return await _fetch_httpx(client, url)
+# A page with less readable text than this over plain HTTP is probably rendered by JavaScript.
+THIN = 400
+
+
+async def read_site(
+    start_url: str,
+    max_pages: int = 5,
+    on_page: OnPage | None = None,
+    on_status: OnStatus | None = None,
+    budget_s: float = 30,
+) -> list[Page]:
+    """Homepage + the most informative internal pages, fast.
+
+    Plain HTTP first (≈1 s per page, subpages in parallel). The headless browser (Crawl4AI) is only
+    used when the homepage turns out to be a JavaScript app. Never raises; returns what it could read
+    within `budget_s` seconds.
+    """
+    t0 = time.monotonic()
+    left = lambda: max(3.0, budget_s - (time.monotonic() - t0))  # noqa: E731
+
+    async def browser(url: str, timeout: float) -> Page | None:
+        try:
+            page = await asyncio.wait_for(_fetch_crawl4ai(url), timeout=timeout)
+            return page if page and len(page.text) > 150 else None
+        except Exception as e:  # noqa: BLE001 — browser missing, timeout, etc.
+            log.warning("crawl4ai failed for %s: %s", url, e)
+            return None
 
     pages: list[Page] = []
-    async with httpx.AsyncClient(headers={"User-Agent": UA}, follow_redirects=True, timeout=15) as client:
-        home = await fetch(start_url, client)
+    async with httpx.AsyncClient(
+        headers={"User-Agent": UA, "Accept-Language": "nl,en;q=0.8"},
+        follow_redirects=True,
+        timeout=httpx.Timeout(8.0, connect=5.0),
+    ) as client:
+        home = await _fetch_httpx(client, start_url)
+        js_site = home is None or len(home.text) < THIN
+        if js_site:
+            if on_status:
+                await on_status("Website wordt met JavaScript opgebouwd — openen in een echte browser…")
+            rendered = await browser(start_url, min(25.0, left()))
+            if rendered:
+                home = rendered
         if not home:
             return []
         pages.append(home)
         if on_page:
             await on_page(home)
 
-        for url in pick_links(home.url, home.links, max_pages - 1):
-            page = await fetch(url, client)
-            if page and len(page.text) > 150:
-                pages.append(page)
-                if on_page:
-                    await on_page(page)
+        links = pick_links(home.url, home.links, max_pages - 1)
+        if not links:
+            return pages
+
+        async def one(url: str) -> Page | None:
+            page = await _fetch_httpx(client, url)
+            if js_site and (page is None or len(page.text) < THIN):
+                page = await browser(url, min(15.0, left()))
+            if page and len(page.text) > 150 and on_page:
+                await on_page(page)
+            return page
+
+        tasks = [asyncio.create_task(one(u)) for u in links]
+        done, pending = await asyncio.wait(tasks, timeout=left())
+        for t in pending:  # out of time: go on with what we have
+            t.cancel()
+        by_url = {u: t for u, t in zip(links, tasks)}
+        for u in links:  # keep priority order
+            t = by_url[u]
+            if t in done and not t.cancelled() and t.exception() is None:
+                page = t.result()
+                if page and len(page.text) > 150:
+                    pages.append(page)
+    log.info("read_site %s: %d pages in %.1fs (browser=%s)", start_url, len(pages), time.monotonic() - t0, js_site)
     return pages
 
 

@@ -24,6 +24,10 @@ class LLMError(RuntimeError):
     pass
 
 
+class LLMFatal(LLMError):
+    """Not worth retrying (bad key, etc.)."""
+
+
 class LLM:
     def __init__(self, client: httpx.AsyncClient | None = None):
         self._client = client
@@ -66,11 +70,15 @@ class LLM:
         for attempt in range(3):
             try:
                 r = await client.post("/chat/completions", json=body)
+                if r.status_code in (401, 403):
+                    raise LLMFatal("DeepInfra weigert de API-sleutel (controleer DEEPINFRA_API_KEY)")
                 if r.status_code in (429, 500, 502, 503, 504):
                     raise LLMError(f"DeepInfra {r.status_code}")
                 r.raise_for_status()
                 content = r.json()["choices"][0]["message"]["content"] or ""
                 return strip_thinking(content)
+            except LLMFatal:
+                raise
             except (httpx.HTTPError, LLMError, KeyError, ValueError) as e:
                 last = e
                 await asyncio.sleep(1.5 * (attempt + 1))
