@@ -741,14 +741,17 @@ def live_log_test() -> None:
 
         import httpx  # real streaming parse against a mocked DeepInfra (only with real httpx)
         if hasattr(httpx, "MockTransport"):
-            from app.config import settings
+            import dataclasses
+
+            import app.llm as LLMOD
             from app.llm import LLM
 
             parts = ['{"processen": [{"naam": "Offer', 'tes"}, {"naam": "Planning"}]}']
             body = "".join("data: " + json.dumps({"choices": [{"delta": {"content": c}}]}) + "\n\n" for c in parts) + "data: [DONE]\n\n"
             client = httpx.AsyncClient(base_url="https://llm.test", transport=httpx.MockTransport(
                 lambda req: httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})))
-            key, settings.deepinfra_api_key = settings.deepinfra_api_key, "test"
+            real = LLMOD.settings  # settings is frozen: swap in a copy with a dummy key
+            LLMOD.settings = dataclasses.replace(real, deepinfra_api_key="test")
             try:
                 got: list[str] = []
 
@@ -757,7 +760,7 @@ def live_log_test() -> None:
 
                 res = await LLM(client).json("x", on_text=Live(emit2, {"naam": "→ {v}"}).on_text)
             finally:
-                settings.deepinfra_api_key = key
+                LLMOD.settings = real
             assert res == {"processen": [{"naam": "Offertes"}, {"naam": "Planning"}]} and got == ["→ Offertes", "→ Planning"], (res, got)
             return "stream parsed"
         return "stream parse skipped (no httpx)"
