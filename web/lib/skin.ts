@@ -1,6 +1,6 @@
 /**
  * One site, three looks. The subdomain picks the skin:
- *   sanne.<domain>  — the original (orange, clean cards)          — also the default for the bare domain
+ *   sanne.<domain>  — Sanne, the robot colleague (navy + electric blue) — also the default for the bare domain
  *   henk.<domain>   — a team of illustrated digital colleagues, the live log is a chat
  *   noor.<domain>   — "werkbon": bold print/poster look, the live log prints like a receipt
  * Locally: henk.localhost:3047 works, or set SKIN=henk.

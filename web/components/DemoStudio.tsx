@@ -53,7 +53,7 @@ const host = (url: string) => {
   }
 };
 
-const CONSOLE_TITLE = { sanne: "Live uitvoering", henk: "Chat", noor: "Werkbon" } as const;
+const CONSOLE_TITLE = { sanne: "Sanne · live", henk: "Chat", noor: "Werkbon" } as const;
 
 export default function DemoStudio() {
   const skin = useSkin();
@@ -84,6 +84,8 @@ export default function DemoStudio() {
 
   const meta = taskByKey(task);
   const persona = PERSONAS[task];
+  /** Name of the colleague doing the work, for skins that have one. */
+  const worker = skin === "henk" ? persona.name : skin === "sanne" ? "Sanne" : null;
 
   useEffect(() => () => esRef.current?.close(), []);
 
@@ -375,8 +377,8 @@ export default function DemoStudio() {
             <button className="btn btn-primary btn-lg" disabled={submitting}>
               {submitting
                 ? "Starten…"
-                : skin === "henk"
-                  ? `Geef ${persona.name} deze taak`
+                : worker
+                  ? `Geef ${worker} deze taak`
                   : skin === "noor"
                     ? "Werkbon indienen"
                     : "Laat de digitale medewerker aan de slag gaan"}{" "}
@@ -391,17 +393,20 @@ export default function DemoStudio() {
             <div className="run-who">
               {skin === "henk" ? (
                 <Avatar p={persona} size={40} className="run-avatar" />
+              ) : skin === "sanne" ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src="/sanne/sanne-face.webp" alt="Sanne" width={40} height={40} className={`run-avatar sanne-face ${phase}`} />
               ) : (
                 <span className={`live-dot ${phase}`} />
               )}
               <strong>
-                {skin === "henk" ? `${persona.name} ` : ""}
+                {worker ? `${worker} ` : ""}
                 {phase === "running"
-                  ? skin === "henk"
+                  ? worker
                     ? "is aan het werk"
                     : "Aan het werk"
                   : phase === "done"
-                    ? skin === "henk"
+                    ? worker
                       ? "is klaar"
                       : "Klaar"
                     : "Gestopt"}
@@ -525,7 +530,7 @@ export default function DemoStudio() {
                 />
                 <div className="card hire-card">
                   <h3>
-                    {skin === "henk" ? `${persona.name} elke dag in je team?` : "Elke dag zo’n collega?"}{" "}
+                    {worker ? `${worker} elke dag in je team?` : "Elke dag zo’n collega?"}{" "}
                     <span className="accent-text">Vanaf € 500 per maand.</span>
                   </h3>
                   <p>

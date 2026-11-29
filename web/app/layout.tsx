@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Archivo, IBM_Plex_Mono, Nunito, Plus_Jakarta_Sans } from "next/font/google";
+import { Archivo, IBM_Plex_Mono, Nunito, Plus_Jakarta_Sans, Poppins } from "next/font/google";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { SkinProvider } from "@/components/SkinProvider";
@@ -13,6 +13,7 @@ const font = Plus_Jakarta_Sans({
 });
 const henkFont = Nunito({ subsets: ["latin"], weight: ["400", "600", "700", "800", "900"], variable: "--font-henk" });
 const noorFont = Archivo({ subsets: ["latin"], weight: ["400", "500", "700", "800", "900"], variable: "--font-noor" });
+const sanneFont = Poppins({ subsets: ["latin"], weight: ["600", "700", "800"], style: ["normal", "italic"], variable: "--font-sanne" });
 const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-mono" });
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://slimmekoppenzonderkoppijn.nl";
@@ -34,13 +35,13 @@ export const metadata: Metadata = {
   icons: { icon: [{ url: "/favicon.svg", type: "image/svg+xml" }] },
 };
 
-export const viewport = { themeColor: "#ff5a1f" };
+export const viewport = { themeColor: "#0b1a3a" };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const skin = await getSkin();
   return (
     <html lang="nl" data-skin={skin}>
-      <body className={`${font.variable} ${henkFont.variable} ${noorFont.variable} ${mono.variable}`}>
+      <body className={`${font.variable} ${henkFont.variable} ${noorFont.variable} ${mono.variable} ${sanneFont.variable}`}>
         <SkinProvider skin={skin}>
           <Header />
           <main>{children}</main>

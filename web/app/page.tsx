@@ -2,7 +2,7 @@ import Link from "next/link";
 import DemoStudio from "@/components/DemoStudio";
 import HeroHenk from "@/components/HeroHenk";
 import HeroNoor from "@/components/HeroNoor";
-import HeroScreen from "@/components/HeroScreen";
+import HeroSanne from "@/components/HeroSanne";
 import RoiCalculator from "@/components/RoiCalculator";
 import { ArrowRight, Chat, Check, FileScan, Play, Quote, Radar, Shield } from "@/components/icons";
 import { HERO } from "@/lib/skin";
@@ -107,6 +107,9 @@ export default async function Home() {
   const hero = HERO[skin];
   return (
     <>
+      {skin === "sanne" ? (
+        <HeroSanne />
+      ) : (
       <section className="hero">
         <div className="container hero-grid">
           <div className="hero-copy">
@@ -124,15 +127,12 @@ export default async function Home() {
                 <Play /> Plan een gesprek
               </Link>
             </div>
-            {skin === "sanne" && (
-              <p className="hero-foot muted small">*Voorbeeld: 150 klantvragen per maand à 20 minuten, 80% overgenomen.</p>
-            )}
             {skin === "noor" && (
               <p className="hero-foot muted small">Voorbeeldtijden van de demo; handmatige tijd is een schatting.</p>
             )}
           </div>
 
-          {skin === "henk" ? <HeroHenk /> : skin === "noor" ? <HeroNoor /> : <HeroScreen />}
+          {skin === "henk" ? <HeroHenk /> : <HeroNoor />}
 
           <ul className="topics">
             {topics.map(({ label, Icon }) => (
@@ -146,6 +146,7 @@ export default async function Home() {
           </ul>
         </div>
       </section>
+      )}
 
       <section className="container promise">
         {["Geen ingewikkelde AI-verhalen", "Geen eindeloze consultancytrajecten", "Gewoon werk dat af is"].map((p) => (
