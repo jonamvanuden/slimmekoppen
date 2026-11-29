@@ -114,5 +114,7 @@ echo "🔎 nginx: $(grep -m1 -o 'server_name[^;]*' /etc/nginx/sites-available/sl
 for n in "$DOMAIN" "www.$DOMAIN" "sanne.$DOMAIN" "henk.$DOMAIN" "noor.$DOMAIN"; do
   got=$(curl -s -m 10 -H "Host: $n" http://127.0.0.1/ | grep -o 'data-skin="[a-z]*"' | head -1 || true)
   api=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Host: $n" http://127.0.0.1/agent/health || true)
-  echo "   $n → ${got:-NO SKIN (not routed to SlimmeKoppen?)} · /agent/health $api"
+  dns=$(getent ahostsv4 "$n" | awk 'NR==1{print $1}')
+  cert=$(echo | timeout 8 openssl s_client -servername "$n" -connect 127.0.0.1:443 2>/dev/null | openssl x509 -noout -ext subjectAltName 2>/dev/null | grep -o "DNS:$n" || true)
+  echo "   $n → ${got:-NO SKIN} · api $api · dns ${dns:-NONE} · https ${cert:+ok}${cert:-MISSING}"
 done
