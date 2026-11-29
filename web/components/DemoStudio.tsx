@@ -96,7 +96,7 @@ const host = (url: string) => {
   }
 };
 
-const CONSOLE_TITLE = { sanne: "Sanne · live", henk: "Chat", noor: "Werkbon", felix: "Felix · live" } as const;
+const CONSOLE_TITLE: Partial<Record<string, string>> = { sanne: "Sanne · live", henk: "Chat", noor: "Werkbon", felix: "Felix · live" };
 const FACE: Partial<Record<string, string>> = { sanne: "/sanne/sanne-face.webp", felix: "/felix/felix-face.webp" };
 
 // ------------------------------------------------------------------ one live run (profile or demo)

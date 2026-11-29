@@ -150,6 +150,13 @@ for n in "$DOMAIN" "www.$DOMAIN" "sanne.$DOMAIN" "henk.$DOMAIN" "noor.$DOMAIN" "
   cert=$(echo | timeout 8 openssl s_client -servername "$n" -connect 127.0.0.1:443 2>/dev/null | openssl x509 -noout -ext subjectAltName 2>/dev/null | grep -o "DNS:$n" || true)
   echo "   $n → ${got:-NO SKIN} · api $api · dns ${dns:-NONE} · https ${cert:+ok}"
 done
+# skin resolution straight against the web app: bare domain, www and unknown subdomains → default
+for pair in "$DOMAIN:default" "www.$DOMAIN:default" "onbekend-$RANDOM.$DOMAIN:default" "sanne.$DOMAIN:sanne" "henk.$DOMAIN:henk" "noor.$DOMAIN:noor" "felix.$DOMAIN:felix"; do
+  h=${pair%%:*}; want=${pair##*:}
+  got=$(curl -s -m 10 -H "Host: $h" http://127.0.0.1:3047/ | grep -o 'data-skin="[a-z]*"' | head -1 | cut -d'"' -f2 || true)
+  [ "$got" = "$want" ] || { echo "   skin for $h: expected $want, got ${got:-nothing}"; exit 1; }
+done
+echo "   skins: bare/www/unknown → default · sanne · henk · noor · felix ✓"
 
 # ------------------------------------------------------------------ verify the admin dashboard renders (logged in)
 unq() { sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }

@@ -21,6 +21,7 @@ from playwright.async_api import Page, async_playwright, expect
 
 SITE = os.environ.get("SITE", "slimmekoppenzonderkoppijn.nl")
 HOSTS = [SITE, f"sanne.{SITE}", f"henk.{SITE}", f"noor.{SITE}", f"felix.{SITE}"]
+EXPECTED_SKIN = {SITE: "default", f"sanne.{SITE}": "sanne", f"henk.{SITE}": "henk", f"noor.{SITE}": "noor", f"felix.{SITE}": "felix"}
 DUTCH_LEFTOVERS = ["Plan een gesprek", "Probeer het", "Voorbeeld invullen", "jouw ", "Klantvraag", "Offerte", "Besparing", "Prijzen"]
 RUN_DEMO = os.environ.get("RUN_DEMO") == "1"
 
@@ -86,7 +87,11 @@ async def test_host(browser, host: str) -> None:
         return
     skin = await page.get_attribute("html", "data-skin")
     lang = await page.get_attribute("html", "lang")
+    if skin != EXPECTED_SKIN.get(host, skin):
+        fail(host, f"skin is {skin}, expected {EXPECTED_SKIN[host]}")
     ok(f"home loads (skin={skin}, lang={lang})")
+    if skin == "default" and not await page.locator(".hero .laptop .hero-console").count():
+        fail(host, "default skin: laptop hero missing")
     german = lang == "de"
     if german:
         body = await page.locator("body").inner_text()

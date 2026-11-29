@@ -85,7 +85,7 @@ gh workflow run e2e.yml -f demo_site=hago.nl             # all demos against ano
 
 Results are written to the run summary (no need to read logs). Both workflows share the `live-site` concurrency group, so a test run never overlaps a deploy. `after-deploy.sh` installs Python deps only when `requirements.txt` changed (the first run is slow: Docling + Chromium).
 
-Skins: `sanne.`, `henk.` and `noor.` subdomains pick the look (bare domain = sanne); leads and runs record the skin in `source`/`utm.skin`. Locally: `henk.localhost:3047` or `SKIN=henk npm run dev`.
+Skins: the bare domain (and `www.` or any unknown subdomain) shows `default`, the original orange SlimmeKoppen look with the laptop hero; `sanne.`, `henk.`, `noor.` and `felix.` (German) subdomains pick the other looks. Leads and runs record the skin in `source`/`utm.skin`. Locally: `henk.localhost:3047` or `SKIN=henk npm run dev`.
 
 Ports: web **3047**, agent **8010**. Change them in the two services and the nginx file if they are taken.
 

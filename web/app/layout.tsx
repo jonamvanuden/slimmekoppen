@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Archivo, IBM_Plex_Mono, Manrope, Nunito, Plus_Jakarta_Sans, Poppins } from "next/font/google";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
@@ -61,7 +61,10 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export const viewport = { themeColor: "#0b1a3a" };
+export async function generateViewport(): Promise<Viewport> {
+  // the original orange look keeps its orange browser bar; the other skins keep theirs
+  return { themeColor: (await getSkin()) === "default" ? "#ff5a1f" : "#0b1a3a" };
+}
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const skin = await getSkin();

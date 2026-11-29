@@ -41,6 +41,7 @@ export default async function Demos({ searchParams }: { searchParams: Promise<SP
           Stijl
           <select name="stijl" defaultValue={sp.stijl ?? ""}>
             <option value="">Alle</option>
+            <option value="default">default</option>
             <option value="sanne">sanne</option>
             <option value="henk">henk</option>
             <option value="noor">noor</option>

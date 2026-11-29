@@ -4,6 +4,7 @@ import HeroFelix from "@/components/HeroFelix";
 import HeroHenk from "@/components/HeroHenk";
 import HeroNoor from "@/components/HeroNoor";
 import HeroSanne from "@/components/HeroSanne";
+import HeroScreen from "@/components/HeroScreen";
 import RoiCalculator from "@/components/RoiCalculator";
 import { ArrowRight, Chat, Check, FileScan, Play, Quote, Radar, Shield, Star, Target } from "@/components/icons";
 import { CONTENT, type IconKey } from "@/lib/content";
@@ -49,12 +50,15 @@ export default async function Home() {
                   <Play /> {t.cta_plan}
                 </Link>
               </div>
+              {skin === "default" && (
+                <p className="hero-foot muted small">*Voorbeeld: 150 klantvragen per maand à 20 minuten, 80% overgenomen.</p>
+              )}
               {skin === "noor" && (
                 <p className="hero-foot muted small">Voorbeeldtijden van de demo; handmatige tijd is een schatting.</p>
               )}
             </div>
 
-            {skin === "henk" ? <HeroHenk /> : <HeroNoor />}
+            {skin === "henk" ? <HeroHenk /> : skin === "noor" ? <HeroNoor /> : <HeroScreen />}
 
             <ul className="topics">
               {c.topics.map(({ label, icon }) => {
