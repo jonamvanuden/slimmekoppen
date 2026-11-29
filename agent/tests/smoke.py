@@ -217,7 +217,7 @@ class FakeLLM:
         pass
 
 
-async def fake_read_site(url, max_pages=5, on_page=None, on_status=None, budget_s=30, info=None):
+async def fake_read_site(url, max_pages=5, on_page=None, on_status=None, budget_s=30, info=None, read_pdfs=False):
     if "dun." in url:  # a website with next to nothing on it
         pages = [Page(url, "Welkom", "Welkom op onze website. Binnenkort meer.")]
         if info is not None:
@@ -268,7 +268,7 @@ async def fake_web_search(query, lang="nl", *, news=False, freshness=None, count
     return [Hit(f"Resultaat {query}", f"https://voorbeeld-{abs(hash(query)) % 1000}.nl/{'n' if news else 'w'}", "snippet", "2 dagen")]
 
 
-async def fake_read_site2(url, max_pages=5, on_page=None, on_status=None, budget_s=30, info=None):
+async def fake_read_site2(url, max_pages=5, on_page=None, on_status=None, budget_s=30, info=None, read_pdfs=False):
     pages = [Page(url, "Pagina " + url, "Wij doen installaties in Overijssel. Onderhoud kost € 95 per beurt. " * 30),
              Page(url.rstrip("/") + "/contact", "Contact", "Bel 038-1234567 of mail info@devries.nl. Wij werken in heel Overijssel. " * 20)]
     for p in pages[:max_pages]:
@@ -773,8 +773,37 @@ def live_log_test() -> None:
     print("✓ live log — streamed values, heartbeat while quiet;", asyncio.run(go()))
 
 
+def chatbot_tests() -> None:
+    """The 'own digital employee' finds the menu: crawl priorities, menu PDFs, price-aware retrieval."""
+    from app import kb as KBM
+    from app.tools.web import Page, pick_links, pick_pdfs
+
+    base = "https://joji.de/"
+    links = ["/reviews/0", "/reviews/1", "/reviews/2", "/reviews/3", "/speisekarte", "/kontakt", "/impressum", "/ueber-uns",
+             "/files/Speisekarte-2026.pdf", "/img/logo.png"]
+    picked = pick_links(base, links, 5)
+    assert picked[0].endswith("/speisekarte"), picked
+    assert sum("/reviews/" in u for u in picked) <= 2 and not any("impressum" in u for u in picked), picked
+    assert pick_pdfs(base, links) == ["https://joji.de/files/Speisekarte-2026.pdf"]
+
+    reviews = "Super Sushi! Das beste Sushi in der Stadt, sehr freundlich. Sushi war frisch, Preis-Leistung top. " * 6
+    menu = ("Maki: Sake Maki 6 Stück 5,50 € · Kappa Maki 6 Stück 4,90 € · Avocado Maki 4,90 €\n"
+            "Inside Out: California Roll 8 Stück 9,90 € · Crunchy Salmon Roll 8 Stück 11,50 €\n"
+            "Nigiri: Lachs Nigiri 2 Stück 4,80 € · Thunfisch Nigiri 2 Stück 5,90 €")
+    pages = [Page(base + f"reviews/{i}", f"Reviews Joji - Seite {i}", reviews) for i in range(4)]
+    pages.append(Page(base + "speisekarte", "Speisekarte", menu))
+    kb = KBM.KB(id="t", company="Joji", lang="de", tone="", form="Sie", contact={}, chunks=KBM.chunk_pages(pages))
+    q = "welche sushi ist billiger als 8 euro"
+    hits = kb.search(q, k=3, extra=["maki", "nigiri", "roll", "inside", "out", "sashimi"])
+    assert hits and hits[0].url.endswith("/speisekarte"), [h.url for h in hits]
+    assert kb.search(q, k=1)[0].url.endswith("/speisekarte"), "price questions should favour chunks with prices"
+    assert "reviews" in kb.search("Was sagen die Bewertungen über das Sushi?", k=1)[0].url
+    print("✓ chatbot — menu page/PDF picked over review pagination, price-aware retrieval")
+
+
 if __name__ == "__main__":
     unit_tests()
+    chatbot_tests()
     tender_unit_tests()
     read_site_test()
     live_log_test()

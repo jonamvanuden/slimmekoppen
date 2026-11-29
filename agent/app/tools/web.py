@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 import logging
 import re
 import time
@@ -17,15 +18,22 @@ log = logging.getLogger(__name__)
 
 UA = "Mozilla/5.0 (compatible; SlimmeKoppenDemo/1.0; +https://slimmekoppenzonderkoppijn.nl/bot)"
 
-# Pages that tell us most about a small business, best first.
+# Pages that tell us most about a small business, best first (Dutch, German, English).
 PRIORITY = [
-    ("prijs", 9), ("prijz", 9), ("tarie", 9), ("pricing", 9), ("kosten", 8),
-    ("dienst", 8), ("service", 8), ("aanbod", 8), ("product", 7), ("assortiment", 7), ("oplossing", 6),
-    ("over", 7), ("about", 7), ("wie-zijn", 7), ("werkwijze", 6), ("team", 4),
-    ("contact", 5), ("faq", 5), ("veelgestelde", 5), ("voorwaarden", 3), ("offerte", 6),
+    ("prijs", 9), ("prijz", 9), ("tarie", 9), ("pricing", 9), ("preis", 9), ("price", 9), ("kosten", 8),
+    ("menu", 9), ("speisekarte", 9), ("menukaart", 9), ("kaart", 7), ("karte", 7), ("gerecht", 7), ("gericht", 7),
+    ("dienst", 8), ("service", 8), ("aanbod", 8), ("leistung", 8), ("angebot", 8), ("product", 7), ("produkt", 7),
+    ("assortiment", 7), ("sortiment", 7), ("oplossing", 6), ("loesung", 6), ("lösung", 6),
+    ("over", 7), ("about", 7), ("wie-zijn", 7), ("ueber", 7), ("uber-uns", 7), ("über", 7), ("werkwijze", 6), ("team", 4),
+    ("contact", 5), ("kontakt", 5), ("faq", 5), ("veelgestelde", 5), ("openingstijden", 5), ("oeffnungszeiten", 5),
+    ("öffnungszeiten", 5), ("voorwaarden", 3), ("offerte", 6), ("bestellen", 6), ("order", 5), ("reserv", 5),
 ]
+# Pagination and archives fill the page budget with near-duplicates ("/reviews/0", "/reviews/1", "/blog/page/7").
+LOW = re.compile(r"/(page/)?\d+$|[?&]page=|/(reviews?|bewertung\w*|recensie\w*|blog|news|nieuws|aktuelles|tag|category|categorie)(/|$)", re.I)
+# A PDF is worth reading when it is a menu or price list (restaurants often only have the menu as PDF).
+PDF_WORTH = re.compile(r"(menu|speisekarte|karte|kaart|preis|prijs|price|tarie|angebot|aanbod|leistung)", re.I)
 SKIP = re.compile(
-    r"\.(pdf|jpe?g|png|gif|svg|webp|zip|mp4|mp3|docx?|xlsx?)$|/(wp-admin|wp-login|login|account|cart|winkelwagen|checkout|privacy|cookie)",
+    r"\.(pdf|jpe?g|png|gif|svg|webp|zip|mp4|mp3|docx?|xlsx?)$|/(wp-admin|wp-login|login|account|cart|winkelwagen|checkout|privacy|cookie|datenschutz|impressum)",
     re.I,
 )
 
@@ -58,9 +66,31 @@ def pick_links(base: str, links: list[str], limit: int) -> list[str]:
         if path.count("/") > 3:  # deep blog/product pages rarely help
             continue
         score = max((s for k, s in PRIORITY if k in path), default=0)
+        if LOW.search(url):
+            score -= 6
         scored.append((-score, i, url))
     scored.sort()
-    return [u for _, _, u in scored[:limit]]
+    out: list[str] = []
+    per_section: Counter = Counter()
+    for neg, _, url in scored:
+        section = (urlparse(url).path.strip("/").split("/") or [""])[0]
+        if -neg < 0 and per_section[section] >= 2:  # at most two pages of the same archive
+            continue
+        per_section[section] += 1
+        out.append(url)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def pick_pdfs(base: str, links: list[str], limit: int = 2) -> list[str]:
+    """Menu / price-list PDFs on the same site."""
+    out: list[str] = []
+    for href in links:
+        url = urldefrag(urljoin(base, href))[0]
+        if url.lower().endswith(".pdf") and _same_site(base, url) and PDF_WORTH.search(url) and url not in out:
+            out.append(url)
+    return out[:limit]
 
 
 # ---------------------------------------------------------------- HTTPX fallback
@@ -134,6 +164,21 @@ async def _fetch_httpx(client: httpx.AsyncClient, url: str, why: list[str] | Non
         return None
 
 
+async def _fetch_pdf(client: httpx.AsyncClient, url: str) -> Page | None:
+    try:
+        r = await client.get(url)
+        if r.status_code >= 400 or len(r.content) > 8 * 1024 * 1024:
+            return None
+        from .documents import document_to_text  # Docling: heavy, only when a menu/price PDF exists
+
+        text = await asyncio.wait_for(document_to_text("menu.pdf", r.content), timeout=40)
+        name = urlparse(url).path.rsplit("/", 1)[-1]
+        return Page(url=url, title=f"PDF: {name}", text=text, links=[]) if len(text) > 150 else None
+    except Exception as e:  # noqa: BLE001
+        log.info("pdf %s not read: %r", url, e)
+        return None
+
+
 # ---------------------------------------------------------------- Crawl4AI
 _crawler = None
 _crawler_lock = asyncio.Lock()
@@ -200,6 +245,7 @@ async def read_site(
     on_status: OnStatus | None = None,
     budget_s: float = 30,
     info: dict[str, Any] | None = None,
+    read_pdfs: bool = False,
 ) -> list[Page]:
     """Homepage + the most informative internal pages (up to `max_pages`), fast.
 
@@ -260,6 +306,7 @@ async def read_site(
 
         seen = {home.url.rstrip("/"), start_url.rstrip("/")}
         frontier = home.links
+        all_links: list[str] = list(home.links)
         for _level in range(2):  # homepage links first, then links found on those pages
             room = max_pages - len(pages)
             links = [u for u in pick_links(home.url, frontier, room + len(seen)) if u not in seen][:room]
@@ -277,8 +324,19 @@ async def read_site(
                     if page and len(page.text) > 150:
                         pages.append(page)
                         frontier.extend(urljoin(page.url, h) for h in page.links)  # relative to the page they're on
+            all_links.extend(frontier)
             if pending:
                 break
+
+        pdfs = [u for u in pick_pdfs(home.url, all_links) if u not in seen] if read_pdfs else []
+        if pdfs and time.monotonic() - t0 < budget_s + 30:
+            if on_status:
+                await on_status(f"{len(pdfs)} pdf('s) gevonden (menukaart/prijslijst) — lezen…")
+            for page in await asyncio.gather(*(_fetch_pdf(client, u) for u in pdfs)):
+                if page:
+                    pages.append(page)
+                    if on_page:
+                        await on_page(page)
     log.info("read_site %s: %d pages in %.1fs (browser=%s)", start_url, len(pages), time.monotonic() - t0, js_site)
     return pages
 

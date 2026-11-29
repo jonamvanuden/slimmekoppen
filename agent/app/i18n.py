@@ -58,6 +58,7 @@ _PATTERNS: list[tuple[str, str]] = [
     (r"^Geen prijzen op de website gevonden$", "Keine Preise auf der Website gefunden"),
     (r"^Schrijfstijl: (.*) \(aanspreekvorm: (.*)\)$", r"Schreibstil: \1 (Anrede: \2)"),
     (r"^Aanspreekvorm: (.*)$", r"Anrede: \1"),
+    (r"^(\d+) pdf\('s\) gevonden \(menukaart/prijslijst\) — lezen…$", r"\1 PDF(s) gefunden (Speisekarte/Preisliste) – wird gelesen…"),
     (r"^Profiel van (.*) klaar$", r"Profil von \1 fertig"),
     (r"^Concurrenten zoeken$", "Wettbewerber suchen"),
     (r"^Zoeken: “(.*)”$", r"Suche: „\1“"),

@@ -16,6 +16,10 @@ MAX_KBS = 300
 MAX_QUESTIONS = 40
 
 _WORD = re.compile(r"[a-zà-ÿ0-9€]+", re.I)
+PRICE = re.compile(r"(€\s?\d+(?:[.,]\d{1,2})?|\d+[.,]\d{2}\s?(?:€|eur|euro)?)", re.I)
+PRICE_Q = re.compile(r"€|\beuro?\b|preis|prijs|price|kost|billig|günstig|guenstig|goedkoop|teuer|duur|cheap|expensive|tarief|tarif", re.I)
+REVIEW_Q = re.compile(r"review|bewertung|beoordeling|recensie|sterne|sterren|stars|ervaring|erfahrung", re.I)
+REVIEW_URL = re.compile(r"/(reviews?|bewertung\w*|recensie\w*|beoordeling\w*)(/|$)", re.I)
 STOP = set("""de het een en van in op te is dat die voor met zijn er aan als bij of ook om je u uw wij we ons onze
 door naar dan maar wat wordt worden kan kunnen zo nog niet geen al deze dit hun hij zij ze der die das und
 oder zu mit für auf ist sie wir ihr ein eine einer im am den dem des von bei auch nicht""".split())
@@ -54,8 +58,13 @@ class KB:
             self.df.update(set(c.toks))
         self.avgdl = sum(sum(c.toks.values()) for c in self.chunks) / max(1, len(self.chunks))
 
-    def search(self, query: str, k: int = 6) -> list[Chunk]:
+    def search(self, query: str, k: int = 6, extra: list[str] | None = None) -> list[Chunk]:
+        """BM25 over the question (+ expanded terms, weighted lower), with two nudges that matter for real sites:
+        price questions favour chunks that actually contain prices; review pages only count when asked about."""
         q = tokens(query)
+        x = [t for t in tokens(" ".join(extra or [])) if t not in q]
+        price_q = bool(PRICE_Q.search(query))
+        review_q = bool(REVIEW_Q.search(query))
         n = len(self.chunks)
         scored = []
         for c in self.chunks:
@@ -71,6 +80,16 @@ class KB:
                 df = self.df.get(t, 1)
                 idf = math.log(1 + (n - df + 0.5) / (df + 0.5))
                 s += idf * (f * 2.2) / (f + 1.2 * (0.25 + 0.75 * dl / self.avgdl))
+            for t in x:  # expanded terms: synonyms, dish/product names, categories
+                f = c.toks.get(t, 0)
+                if f:
+                    df = self.df.get(t, 1)
+                    s += 0.6 * math.log(1 + (n - df + 0.5) / (df + 0.5)) * (f * 2.2) / (f + 1.2 * (0.25 + 0.75 * dl / self.avgdl))
+            if price_q:
+                prices = len(PRICE.findall(c.text))
+                s = s * (1 + min(prices, 12) / 6) + (0.8 if prices >= 3 else 0)
+            if not review_q and REVIEW_URL.search(c.url):
+                s *= 0.35
             if s > 0:
                 scored.append((s, c))
         scored.sort(key=lambda x: -x[0])
@@ -119,8 +138,10 @@ Schrijfstijl: {toon}. Aanspreekvorm: {vorm}.
 Gebruik ALLEEN de bronnen hieronder (stukken van de eigen website). Regels:
 - Staat het antwoord er niet (volledig) in, zeg dat eerlijk en bied aan de vraag door te zetten naar een collega
   ({contact}). Verzin nooit prijzen, levertijden, garanties of beloftes.
+- Je mag gegevens uit de bronnen combineren, vergelijken en filteren (bv. "alles onder € 8": noem elk gerecht/product
+  met de prijs precies zoals in de bron). Een menukaart of prijslijst in de bronnen IS het antwoord — gebruik die.
 - Verwijs naar bronnen met [1], [2] … achter de zin waar je ze gebruikt.
-- Kort en concreet: max. 120 woorden. Geen aanhef als "Beste klant", gewoon antwoorden zoals in een chat.
+- Kort en concreet: max. 150 woorden (een lijstje mag). Geen aanhef als "Beste klant", gewoon antwoorden zoals in een chat.
 
 Eerdere berichten in dit gesprek:
 {historie}
@@ -133,8 +154,24 @@ Vraag van de klant: {vraag}"""
 LANG_DE = ("\n\nTAAL: antwoord in natuurlijk Duits (Deutsch), Sie-vorm tenzij de website 'du' gebruikt.")
 
 
+EXPAND = """Een klant stelt deze vraag op de website van {bedrijf}: "{vraag}"
+Geef zoekwoorden om het antwoord in de teksten van die website te vinden: synoniemen, categorieën en concrete namen
+van producten/gerechten/diensten die eronder vallen (bv. vraag over sushi → maki, nigiri, inside out, roll, sashimi).
+In de taal van de website ({taal}) én in het Engels waar menu's dat vaak gebruiken. JSON: {{"termen": [str]}}   // max 14 losse woorden"""
+
+
+async def expand(kb: KB, llm: LLM, question: str) -> list[str]:
+    try:
+        data = await llm.json(EXPAND.format(bedrijf=kb.company, vraag=question[:300], taal="Duits" if kb.lang == "de" else "Nederlands"),
+                              max_tokens=150, fast=True, temperature=0.2)
+        return [str(t)[:40] for t in (data.get("termen") or []) if isinstance(t, str)][:14]
+    except Exception:  # noqa: BLE001 — search still works with the question alone
+        return []
+
+
 async def answer(kb: KB, llm: LLM, question: str, history: list[dict[str, str]]) -> dict[str, Any]:
-    hits = kb.search(question + " " + " ".join(h.get("q", "") for h in history[-1:]), k=6)
+    terms = await expand(kb, llm, question)
+    hits = kb.search(question + " " + " ".join(h.get("q", "") for h in history[-1:]), k=8, extra=terms)
     blocks = []
     sources = []
     for i, c in enumerate(hits, 1):
@@ -144,9 +181,9 @@ async def answer(kb: KB, llm: LLM, question: str, history: list[dict[str, str]])
     contact = ", ".join(v for v in (kb.contact.get("telefoon"), kb.contact.get("email")) if v) or "het team"
     prompt = ANSWER.format(
         bedrijf=kb.company, toon=kb.tone or "vriendelijk en zakelijk", vorm=kb.form or "u", contact=contact,
-        historie=source("gesprek", hist, 2500), bronnen=source("website", "\n\n".join(blocks) or "(niets gevonden)", 7000),
+        historie=source("gesprek", hist, 2500), bronnen=source("website", "\n\n".join(blocks) or "(niets gevonden)", 10000),
         vraag=source("vraag", question, 600),
     ) + (LANG_DE if kb.lang == "de" else "")
-    text = await llm.chat(prompt, max_tokens=450, temperature=0.2)
+    text = await llm.chat(prompt, max_tokens=550, temperature=0.2)
     used = sorted({int(n) for n in re.findall(r"\[(\d+)\]", text) if n.isdigit() and 1 <= int(n) <= len(sources)})
     return {"answer": text, "sources": [s for s in sources if s["n"] in used] or [], "found": bool(hits)}

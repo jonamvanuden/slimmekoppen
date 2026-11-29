@@ -276,7 +276,7 @@ async def research_company(state: State, config: RunnableConfig) -> State:
 
     info: dict[str, Any] = {}
     async with Heartbeat(ch):  # a slow site or the browser fallback can take a while
-        site_pages = await read_site(state["website"], settings.max_pages, on_page, on_status, info=info)
+        site_pages = await read_site(state["website"], settings.max_pages, on_page, on_status, info=info, read_pdfs=True)
     config["configurable"].setdefault("pages", []).extend(site_pages)
     pages = site_pages or await _pages_from_search(state, ch)
     lang = state.get("lang") or "nl"

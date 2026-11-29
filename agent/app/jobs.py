@@ -627,7 +627,8 @@ async def own_agent(ctx: Ctx) -> dict[str, Any]:
         await ctx.log(f"{len(pages)} pagina's uit stap 1 hergebruikt", f"{len(pages)} Seiten aus Schritt 1 wiederverwendet")
     else:
         async with Heartbeat(ctx.ch):
-            deeper = await read_site(ctx.state["website"], max_pages=max(settings.max_pages, 14), on_page=on_page, budget_s=45)
+            deeper = await read_site(ctx.state["website"], max_pages=max(settings.max_pages, 14), on_page=on_page, budget_s=45,
+                                     read_pdfs=True)
         have = {p.url for p in deeper}
         pages = deeper + [p for p in ctx.pages if p.url not in have]
     await ctx.done(f"{len(pages)} pagina's gelezen", f"{len(pages)} Seiten gelesen")

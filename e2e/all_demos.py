@@ -23,6 +23,7 @@ SITE = (sys.argv[1] if len(sys.argv) > 1 else os.environ.get("DEMO_SITE")) or "s
 LANG = (sys.argv[2] if len(sys.argv) > 2 else os.environ.get("DEMO_LANG")) or "nl"
 PARALLEL = int(os.environ.get("PARALLEL", "3"))
 ONLY = [x.strip() for x in os.environ.get("ONLY", "").split(",") if x.strip()]
+ASK = [q.strip() for q in os.environ.get("ASK", "").split(";") if q.strip()]  # extra questions for own_agent
 FULL = os.environ.get("FULL_TIMELINE") == "1" or bool(ONLY)  # with a few demos, show every log line
 
 SAMPLE_DOC = (
@@ -105,10 +106,14 @@ async def run_demo(c: httpx.AsyncClient, sem: asyncio.Semaphore, demo: dict, pro
                 lines = data.get("lines") or []
                 row["note"] = f"{len(lines)} regels, {sum(1 for x in lines if x.get('prijs') is None)} zonder prijs"
             if kind == "agent" and data.get("kb_id"):
-                q = (data.get("suggestions") or ["Wat kost het?"])[0]
-                a = await c.post(f"{AGENT}/kb/{data['kb_id']}/ask", json={"question": q, "history": [], "lang": LANG}, timeout=60)
-                ans = a.json() if a.status_code == 200 else {"answer": f"HTTP {a.status_code}"}
-                row["note"] = f"{data.get('chunks')} blokken · vraag ‘{q}’ → {ans.get('answer', '')[:140]!r} · {len(ans.get('sources') or [])} bron(nen)"
+                notes = []
+                for q in (data.get("suggestions") or ["Wat kost het?"])[:1] + ASK:
+                    a = await c.post(f"{AGENT}/kb/{data['kb_id']}/ask", json={"question": q, "history": [], "lang": LANG}, timeout=60)
+                    ans = a.json() if a.status_code == 200 else {"answer": f"HTTP {a.status_code}"}
+                    srcs = ", ".join(x.get("url", "") for x in ans.get("sources") or [])
+                    notes.append(f"\n      Q: {q}\n      A: {ans.get('answer', '')}\n      bronnen: {srcs or '-'}")
+                pages = ", ".join(p.get("url", "") for p in data.get("page_list") or [])
+                row["note"] = f"{data.get('chunks')} blokken uit {data.get('pages')} pagina's: {pages}" + "".join(notes)
             if kind == "campaign":
                 row["note"] = f"landing: {(data.get('landing') or {}).get('kop', '')[:80]!r}"
             print(f"\n■ {demo['id']} — {status} in {row['secs']}s — {row['title']}  (run {rid}) · longest silence {row['gap']}s")

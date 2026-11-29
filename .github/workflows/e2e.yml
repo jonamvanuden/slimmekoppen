@@ -24,7 +24,15 @@ on:
         type: string
         default: "svmbouw.nl"
       only:
-        description: "Only these demos, comma separated (e.g. no_admin,quote_factory) — empty = all"
+        description: "Only these demos, comma separated (e.g. no_admin,quote_factory) — empty = all; 'profile' = step 1 only"
+        type: string
+        default: ""
+      lang:
+        description: "nl or de"
+        type: string
+        default: "nl"
+      ask:
+        description: "Extra questions for the chatbot (own_agent), separated by ;"
         type: string
         default: ""
   workflow_call: # so a future release workflow can gate on it
@@ -32,6 +40,8 @@ on:
       click_test: { type: boolean, default: true }
       real_demos: { type: boolean, default: true }
       only: { type: string, default: "" }
+      lang: { type: string, default: "nl" }
+      ask: { type: string, default: "" }
       all_demos: { type: boolean, default: true }
       demo_site: { type: string, default: "svmbouw.nl" }
 
@@ -115,11 +125,13 @@ jobs:
         env:
           DEMO_SITE: ${{ inputs.demo_site || 'svmbouw.nl' }}
           ONLY: ${{ inputs.only }}
+          DEMO_LANG: ${{ inputs.lang || 'nl' }}
+          ASK: ${{ inputs.ask }}
         run: |
           set -o pipefail
           rc=0
           ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" \
-            "cd /srv/slimmekoppen/agent && ONLY='$ONLY' timeout 1500 .venv/bin/python ../e2e/all_demos.py '$DEMO_SITE' nl" 2>&1 | tee demos.txt || rc=$?
+            "cd /srv/slimmekoppen/agent && ONLY='$ONLY' ASK='${ASK//\'/}' timeout 1500 .venv/bin/python ../e2e/all_demos.py '$DEMO_SITE' '$DEMO_LANG'" 2>&1 | tee demos.txt || rc=$?
           echo "---- agent log (LLM timings, crawling, warnings)"
           ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" \
             "journalctl -u slimmekoppen-agent --since '-30 min' --no-pager -o cat | grep -E 'LLM|read_site|crawl4ai|fetch |TLS|missing|WARNING|ERROR|Traceback' | tail -150" || true
