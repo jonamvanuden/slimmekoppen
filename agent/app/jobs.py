@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -21,6 +22,8 @@ from .events import RunChannel
 from .llm import LLM, LLMError, source
 from .tools.search import Hit, find_competitors, is_directory, web_search
 from .tools.web import Page, pages_digest, read_site
+
+log = logging.getLogger("slimmekoppen.jobs")
 
 
 @dataclass
@@ -77,7 +80,9 @@ def _strs(v: Any, n: int = 10) -> list[str]:
 
 
 def _cell(v: Any) -> str:
-    return str(v if v not in (None, "") else "—").replace("|", "/").replace("\n", " ")
+    if v is None or str(v).strip().lower() in ("", "null", "none", "n/a", "onbekend", "unbekannt"):
+        return "—"
+    return str(v).replace("|", "/").replace("\n", " ")
 
 
 def _num(v: Any) -> float | None:
@@ -137,6 +142,38 @@ def link(title: str, url: str) -> str:
     return f"[{_cell(title)[:110]}]({url})" if url else _cell(title)
 
 
+def _filled(v: Any) -> bool:
+    return bool(v) if isinstance(v, (list, dict, str)) else v is not None
+
+
+def _unwrap(data: dict[str, Any], need: tuple[str, ...]) -> dict[str, Any]:
+    """Models sometimes wrap the answer ({"offerte": {...}}) or capitalise keys. Find the object that holds our keys."""
+    low = {str(k).lower(): v for k, v in data.items()}
+    if any(k in low for k in need):
+        return low
+    for v in data.values():
+        if isinstance(v, dict):
+            inner = _unwrap(v, need)
+            if any(k in inner for k in need):
+                return {**low, **inner}
+    return low
+
+
+async def ask(ctx: Ctx, prompt: str, need: tuple[str, ...], **kw: Any) -> dict[str, Any]:
+    """LLM JSON that must contain `need` (non-empty). Unwraps wrappers and asks once more when keys are missing."""
+    data: dict[str, Any] = {}
+    for attempt in range(2):
+        extra = "" if attempt == 0 else (
+            "\n\nLET OP: je vorige antwoord miste " + ", ".join(f'"{k}"' for k in need)
+            + ". Geef exact het gevraagde JSON-object op het hoogste niveau, met die sleutels gevuld, zonder commentaar.")
+        data = _unwrap(await ctx.llm.json(prompt + extra, **kw), need)
+        missing = [k for k in need if not _filled(data.get(k))]
+        if not missing:
+            return data
+        log.warning("LLM answer missing %s (got keys %s), attempt %d", missing, list(data)[:12], attempt + 1)
+    return data
+
+
 # ------------------------------------------------------------------ 0. profile + recommendations (step 1)
 RECOMMEND = """Hieronder het profiel van {bedrijf}. Kies welke demo's het meest indruk maken en echt waarde hebben
 voor DIT bedrijf. Beoordeel alle demo's uit de catalogus.
@@ -178,6 +215,10 @@ async def profile_job(ctx: Ctx) -> dict[str, Any]:
             rec["pitch"] = rec["pitch"] or str(r.get("pitch") or "")[:260]
     for i, d in enumerate(BY_ID):  # anything the model skipped still shows, lower down
         recs.setdefault(d, {"id": d, "score": 40 - i, "title": "", "pitch": ""})
+    if ctx.lang == "de":  # the model sometimes keeps the Dutch word in German titles
+        for r in recs.values():
+            for k in ("title", "pitch"):
+                r[k] = re.sub(r"(?i)\bmedewerker(s)?\b", lambda m: "Mitarbeiter", r[k])
     ordered = sorted(recs.values(), key=lambda r: -r["score"])
     for r in ordered[:3]:
         await ctx.fact(f"Topmatch: {r['title'] or BY_ID[r['id']]['title'][0]}",
@@ -250,8 +291,8 @@ async def hidden_revenue(ctx: Ctx) -> dict[str, Any]:
 
     await ctx.step("distill", "Kansen destilleren", "Chancen herausarbeiten")
     blob = "\n\n".join(f"[{h['id']}] {h['title']} — {h['url']}\n{h['snippet']}\n{texts.get(h['url'], '')[:1200]}" for h in hits)
-    data = await ctx.llm.json(HR_DISTILL.format(bedrijf=ctx.company, markt=plan.get("markt", ""), regio=plan.get("regio", ""),
-                                                bronnen=source("zoekresultaten", blob, 24000)), max_tokens=2200)
+    data = await ask(ctx, HR_DISTILL.format(bedrijf=ctx.company, markt=plan.get("markt", ""), regio=plan.get("regio", ""),
+                                                bronnen=source("zoekresultaten", blob, 24000)), need=('kansen',), max_tokens=2200)
     by = {h["id"]: h for h in hits}
     kansen = keep_known(data.get("kansen") or [], set(by))[:8]
     await ctx.done(f"{len(kansen)} concrete kansen", f"{len(kansen)} konkrete Chancen")
@@ -291,7 +332,8 @@ Aanvraag:
 {aanvraag}
 
 Regels:
-- Regels (posten) passend bij de aanvraag en de echte diensten van het bedrijf.
+- 3 tot 8 regels (posten) passend bij de aanvraag en de echte diensten van het bedrijf, zoals een vakman ze
+  zou opsplitsen (bv. voorbereiding/inmeten, materiaal, arbeid per onderdeel, afvoer, oplevering).
 - prijs_per_eenheid ALLEEN invullen als die prijs (of een duidelijke vanaf-prijs) op de website staat; anders null.
   Verzin NOOIT een prijs. Zet bij null in "toelichting" wat de ondernemer moet invullen.
 - Aanspreekvorm "{aanspreekvorm}".
@@ -322,8 +364,8 @@ async def quote_factory(ctx: Ctx) -> dict[str, Any]:
     await ctx.done("Analyse klaar", "Analyse fertig")
 
     await ctx.step("execute", "Offerte opstellen", "Angebot erstellen")
-    q = await ctx.llm.json(QF_QUOTE.format(bedrijf=ctx.company, profiel=ctx.profile_json(5000), aanvraag=source("aanvraag", inq.get("aanvraag", ""), 3000),
-                                           aanspreekvorm=ctx.profile.get("aanspreekvorm") or "u"), max_tokens=1800)
+    q = await ask(ctx, QF_QUOTE.format(bedrijf=ctx.company, profiel=ctx.profile_json(5000), aanvraag=source("aanvraag", inq.get("aanvraag", ""), 3000),
+                                           aanspreekvorm=ctx.profile.get("aanspreekvorm") or "u"), need=('regels',), max_tokens=1800)
     vat = 0.19 if ctx.lang == "de" else 0.21
     lines = []
     for r in q.get("regels") or []:
@@ -408,7 +450,7 @@ async def competitors(ctx: Ctx) -> dict[str, Any]:
     for i, h in enumerate(found):
         blocks.append(f"### C{i + 1}: {names[i]} ({h.url})\n{sites.get(h.url, '')}")
     blocks.append("### Online vermeldingen\n" + "\n".join(f"[{x['id']}] {x['title']} — {x['url']}: {x['snippet']}" for x in rev + news))
-    data = await ctx.llm.json(CI.format(bedrijf=ctx.company, profiel=ctx.profile_json(), bronnen=source("concurrenten", "\n\n".join(blocks), 26000)),
+    data = await ask(ctx, CI.format(bedrijf=ctx.company, profiel=ctx.profile_json(), bronnen=source("concurrenten", "\n\n".join(blocks), 26000)), need=('concurrenten',),
                               max_tokens=3200)
     srcs = {x["id"]: x for x in rev + news}
     comps = (data.get("concurrenten") or [])[:5]
@@ -541,8 +583,8 @@ async def partners(ctx: Ctx) -> dict[str, Any]:
 
     await ctx.step("execute", "Voorstellen schrijven", "Vorschläge schreiben")
     blob = "\n\n".join(f"[{c['id']}] ({c['type']}) {c['title']} — {c['url']}\n{c['snippet']}\n{texts.get(c['url'], '')[:900]}" for c in cands[:14])
-    data = await ctx.llm.json(PA_WRITE.format(bedrijf=ctx.company, profiel=ctx.profile_json(), bronnen=source("kandidaten", blob, 20000),
-                                              vorm=ctx.profile.get("aanspreekvorm") or "u"), max_tokens=3000)
+    data = await ask(ctx, PA_WRITE.format(bedrijf=ctx.company, profiel=ctx.profile_json(), bronnen=source("kandidaten", blob, 20000),
+                                              vorm=ctx.profile.get("aanspreekvorm") or "u"), need=('partners',), max_tokens=3000)
     by = {c["id"]: c for c in cands}
     ps = keep_known(data.get("partners") or [], set(by))[:6]
     await ctx.done(f"{len(ps)} voorstellen klaar", f"{len(ps)} Vorschläge fertig")
@@ -599,7 +641,7 @@ async def procurement(ctx: Ctx) -> dict[str, Any]:
 
     await ctx.step("execute", "Vergelijken", "Vergleichen")
     blob = "\n\n".join(f"[{h['id']}] ({h['cat']}) {h['title']} — {h['url']}\n{h['snippet']}\n{texts.get(h['url'], '')[:1000]}" for h in hits_all)
-    data = await ctx.llm.json(PR_CMP.format(bedrijf=ctx.company, bronnen=source("leveranciers", blob, 24000)), max_tokens=2600)
+    data = await ask(ctx, PR_CMP.format(bedrijf=ctx.company, bronnen=source("leveranciers", blob, 24000)), need=('categorieen',), max_tokens=2600)
     by = {h["id"]: h for h in hits_all}
     await ctx.done("Vergelijking klaar", "Vergleich fertig")
     out = [f"## {L('Inkoopscan', 'Einkaufsanalyse')}: {ctx.company}", "", data.get("samenvatting", ""), "",
@@ -652,7 +694,7 @@ async def campaign(ctx: Ctx) -> dict[str, Any]:
     await ctx.done(f"{len(news)} actuele berichten", f"{len(news)} aktuelle Meldungen")
     await ctx.step("execute", "Campagne maken", "Kampagne erstellen")
     nblob = "\n".join(f"[{n['id']}] {n['title']} ({n['age']}) — {n['url']}: {n['snippet']}" for n in news) or "(geen)"
-    data = await ctx.llm.json(CA.format(bedrijf=ctx.company, profiel=ctx.profile_json(4500), nieuws=source("nieuws", nblob, 6000)),
+    data = await ask(ctx, CA.format(bedrijf=ctx.company, profiel=ctx.profile_json(4500), nieuws=source("nieuws", nblob, 6000)), need=('idee', 'landing', 'posts'),
                               max_tokens=3000, temperature=0.6)
     await ctx.fact(f"Idee: {data.get('idee', '')}", f"Idee: {data.get('idee', '')}")
     await ctx.done("Campagne klaar", "Kampagne fertig")
@@ -717,7 +759,7 @@ async def next_market(ctx: Ctx) -> dict[str, Any]:
 
     await ctx.step("execute", "Plan schrijven", "Plan schreiben")
     blob = "\n".join(f"[{c['id']}] ({c['markt']}) {c['title']} — {c['url']}: {c['snippet']}" for c in cands[:45])
-    data = await ctx.llm.json(NM_WRITE.format(bedrijf=ctx.company, profiel=ctx.profile_json(), bronnen=source("markten", blob, 18000)),
+    data = await ask(ctx, NM_WRITE.format(bedrijf=ctx.company, profiel=ctx.profile_json(), bronnen=source("markten", blob, 18000)), need=('markten',),
                               max_tokens=3000)
     by = {c["id"]: c for c in cands}
     await ctx.done("Plan klaar", "Plan fertig")
@@ -759,7 +801,7 @@ Geef JSON: {{"uitvoer": [{{"nr": number, "categorie": str, "kerngegevens": str, 
 async def no_admin(ctx: Ctx) -> dict[str, Any]:
     L = ctx.L
     await ctx.step("workflows", "Werkprocessen afleiden", "Arbeitsabläufe ableiten")
-    d = await ctx.llm.json(NA_DESIGN.format(bedrijf=ctx.company, profiel=ctx.profile_json()), max_tokens=2600)
+    d = await ask(ctx, NA_DESIGN.format(bedrijf=ctx.company, profiel=ctx.profile_json()), need=('processen', 'automatiseringen'), max_tokens=2600)
     procs = [x for x in d.get("processen") or [] if isinstance(x, dict)][:8]
     for x in sorted(procs, key=lambda x: -(_num(x.get("automatiseerbaar")) or 0))[:3]:
         await ctx.fact(f"{x.get('naam')}: {x.get('hoe_vaak')} · ~{_num(x.get('minuten_per_keer')) or 0:g} min · {int(_num(x.get('automatiseerbaar')) or 0)}% automatiseerbaar",
@@ -778,8 +820,8 @@ async def no_admin(ctx: Ctx) -> dict[str, Any]:
     first = autos[0] if autos else {"naam": demo.get("automatisering", ""), "stappen": []}
     await ctx.log(f"{len(samples)} voorbeelden van “{demo.get('invoer_soort', '')}” verwerken…", f"{len(samples)} Beispiele „{demo.get('invoer_soort', '')}“ verarbeiten…")
     blob = "\n\n".join(f"[{i}] Van: {s.get('van')}\nOnderwerp: {s.get('onderwerp')}\n{s.get('inhoud')}" for i, s in enumerate(samples, 1))
-    run = await ctx.llm.json(NA_RUN.format(bedrijf=ctx.company, auto=first.get("naam", ""), stappen="; ".join(_strs(first.get("stappen"), 8)),
-                                           profiel=ctx.profile_json(2000), voorbeelden=source("voorbeelden", blob, 8000)), max_tokens=2600)
+    run = await ask(ctx, NA_RUN.format(bedrijf=ctx.company, auto=first.get("naam", ""), stappen="; ".join(_strs(first.get("stappen"), 8)),
+                                           profiel=ctx.profile_json(2000), voorbeelden=source("voorbeelden", blob, 8000)), need=('uitvoer',), max_tokens=2600)
     outp = [o for o in run.get("uitvoer") or [] if isinstance(o, dict)]
     await ctx.done(f"{len(outp)} items verwerkt", f"{len(outp)} Vorgänge verarbeitet")
 

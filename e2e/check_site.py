@@ -235,7 +235,7 @@ async def back_to_demos(page: Page) -> None:
 async def finished(page: Page, timeout: int = 240000) -> str:
     await expect(page.locator(".result")).to_be_visible(timeout=timeout)
     await expect(page.locator(".after-run .roi")).to_be_visible(timeout=timeout)
-    return await page.locator(".result h3").inner_text()
+    return await page.locator(".result-head h3").inner_text()
 
 
 async def run_failed(page: Page, host: str, what: str, e: Exception) -> None:
@@ -267,8 +267,11 @@ async def demo_run(browser) -> None:
         title = await finished(page)
         log = await page.locator(".console-log").inner_text()
         for line in log.splitlines():
-            if any(w in line for w in ("TenderNed", "TED", "passende", "Beste match", "Bedrijfsprofiel")):
+            if any(w in line for w in ("TenderNed", "TED", "passende", "Beste match", "Zoektermen", "CPV", "kandidaten")):
                 print("    " + line.strip())
+        searched = page.locator(".result-body em", has_text=re.compile("Doorzocht|Durchsucht"))
+        if await searched.count():
+            print("    " + await searched.first.inner_text())
         links = await page.locator(".result-body h4 a").count()
         assert links >= 1, "no opportunities in the result"
         ok(f"opportunities: {title} — {links} links")
