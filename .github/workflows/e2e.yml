@@ -7,6 +7,10 @@ name: Live E2E (pre-release)
 on:
   workflow_dispatch:
     inputs:
+      click_test:
+        description: "Browser: click every button and link on every skin (no LLM unless real_demos)"
+        type: boolean
+        default: true
       real_demos:
         description: "Browser: run the wizard for real (analysis + 3 demos on sanne, analysis + 1 on felix ≈ 6 LLM runs)"
         type: boolean
@@ -19,9 +23,15 @@ on:
         description: "Website for the all-demos run"
         type: string
         default: "svmbouw.nl"
+      only:
+        description: "Only these demos, comma separated (e.g. no_admin,quote_factory) — empty = all"
+        type: string
+        default: ""
   workflow_call: # so a future release workflow can gate on it
     inputs:
+      click_test: { type: boolean, default: true }
       real_demos: { type: boolean, default: true }
+      only: { type: string, default: "" }
       all_demos: { type: boolean, default: true }
       demo_site: { type: string, default: "svmbouw.nl" }
 
@@ -52,6 +62,7 @@ jobs:
 
   click-test:
     name: Browser click-test (all skins)
+    if: ${{ inputs.click_test }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -91,7 +102,7 @@ jobs:
   all-demos:
     name: All demos (server)
     needs: click-test # one at a time: the agent runs at most 3 jobs in parallel
-    if: ${{ !cancelled() && inputs.all_demos }}
+    if: ${{ !cancelled() && inputs.all_demos }} # also when the click-test was skipped or failed
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -103,11 +114,12 @@ jobs:
       - name: Step 1 + every demo once
         env:
           DEMO_SITE: ${{ inputs.demo_site || 'svmbouw.nl' }}
+          ONLY: ${{ inputs.only }}
         run: |
           set -o pipefail
           rc=0
           ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" \
-            "cd /srv/slimmekoppen/agent && timeout 1500 .venv/bin/python ../e2e/all_demos.py '$DEMO_SITE' nl" 2>&1 | tee demos.txt || rc=$?
+            "cd /srv/slimmekoppen/agent && ONLY='$ONLY' timeout 1500 .venv/bin/python ../e2e/all_demos.py '$DEMO_SITE' nl" 2>&1 | tee demos.txt || rc=$?
           echo "---- agent log (LLM timings, crawling, warnings)"
           ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" \
             "journalctl -u slimmekoppen-agent --since '-30 min' --no-pager -o cat | grep -E 'LLM|read_site|crawl4ai|fetch |TLS|missing|WARNING|ERROR|Traceback' | tail -150" || true

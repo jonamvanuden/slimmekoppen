@@ -22,7 +22,8 @@ AGENT = os.environ.get("AGENT", "http://127.0.0.1:8010")
 SITE = (sys.argv[1] if len(sys.argv) > 1 else os.environ.get("DEMO_SITE")) or "svmbouw.nl"
 LANG = (sys.argv[2] if len(sys.argv) > 2 else os.environ.get("DEMO_LANG")) or "nl"
 PARALLEL = int(os.environ.get("PARALLEL", "3"))
-ONLY = [x for x in os.environ.get("ONLY", "").split(",") if x]
+ONLY = [x.strip() for x in os.environ.get("ONLY", "").split(",") if x.strip()]
+FULL = os.environ.get("FULL_TIMELINE") == "1" or bool(ONLY)  # with a few demos, show every log line
 
 SAMPLE_DOC = (
     "FACTUUR 2026-0412\nVan: Groothandel Bouwmaterialen De Vries BV, Industrieweg 12, 8263 AB Kampen\n"
@@ -64,6 +65,12 @@ async def start(c: httpx.AsyncClient, task: str, **form: str) -> str:
     return r.json()["run_id"]
 
 
+def max_gap(events: list[dict]) -> float:
+    """Longest silence in the live log (seconds): visitors think it's dead when this gets long."""
+    ts = [e.get("t", 0) / 1000 for e in events]
+    return max((b - a for a, b in zip(ts, ts[1:])), default=0.0)
+
+
 def timeline(events: list[dict], only_steps: bool = False) -> str:
     out = []
     for e in events:
@@ -83,11 +90,11 @@ async def run_demo(c: httpx.AsyncClient, sem: asyncio.Semaphore, demo: dict, pro
     async with sem:
         t0 = time.time()
         text = (SAMPLE_REVIEWS if demo["id"] == "reviews" else SAMPLE_DOC) if demo["input"] == "required" else ""
-        row = {"id": demo["id"], "status": "?", "secs": 0, "title": "", "note": ""}
+        row = {"id": demo["id"], "status": "?", "secs": 0, "title": "", "note": "", "gap": 0}
         try:
             rid = await start(c, demo["id"], profile_id=profile_id, website=SITE, text=text)
             status, result, events = await follow(c, rid)
-            row.update(status=status, title=result.get("title", ""), secs=round(time.time() - t0))
+            row.update(status=status, title=result.get("title", ""), secs=round(time.time() - t0), gap=round(max_gap(events), 1))
             warns = [e["message"] for e in events if e.get("kind") in ("warn", "error")]
             facts = [e["message"] for e in events if e.get("kind") == "fact"][:4]
             kind = result.get("kind")
@@ -104,8 +111,8 @@ async def run_demo(c: httpx.AsyncClient, sem: asyncio.Semaphore, demo: dict, pro
                 row["note"] = f"{data.get('chunks')} blokken · vraag ‘{q}’ → {ans.get('answer', '')[:140]!r} · {len(ans.get('sources') or [])} bron(nen)"
             if kind == "campaign":
                 row["note"] = f"landing: {(data.get('landing') or {}).get('kop', '')[:80]!r}"
-            print(f"\n■ {demo['id']} — {status} in {row['secs']}s — {row['title']}  (run {rid})")
-            print(timeline(events, only_steps=True))
+            print(f"\n■ {demo['id']} — {status} in {row['secs']}s — {row['title']}  (run {rid}) · longest silence {row['gap']}s")
+            print(timeline(events, only_steps=not FULL))
             for f in facts:
                 print(f"    • {f[:170]}")
             for w in warns[:4]:
@@ -126,7 +133,7 @@ async def main() -> int:
         t0 = time.time()
         pid = await start(c, "profile", website=SITE, text="")
         status, result, events = await follow(c, pid)
-        print(f"step 1 run {pid}:\n" + timeline(events))
+        print(f"step 1 run {pid} · longest silence {max_gap(events):.1f}s:\n" + timeline(events))
         if status != "done" or result.get("kind") != "profile":
             print("step 1 failed:", status)
             return 1
@@ -153,7 +160,7 @@ async def main() -> int:
     for r in sorted(report, key=lambda r: r["id"]):
         good = r["status"] == "done"
         bad += not good
-        print(f"{'✓' if good else '✗'} {r['id']:<15} {r['status']:<6} {r['secs']:>4}s  {r['title'][:60]}")
+        print(f"{'✓' if good else '✗'} {r['id']:<15} {r['status']:<6} {r['secs']:>4}s  silence ≤{r.get('gap', 0):>5}s  {r['title'][:52]}")
     print(f"{len(report) - bad}/{len(report)} demos OK")
     return 1 if bad else 0
 

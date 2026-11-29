@@ -703,10 +703,73 @@ def read_site_test() -> None:
     print(f"✓ read_site — {len(pages)} pages over two link levels in {dt:.1f}s without a browser; max_pages respected")
 
 
+def live_log_test() -> None:
+    """The console keeps moving: streamed values become log lines, a quiet LLM call gets a heartbeat."""
+    from app.live import BeatLLM, Live
+
+    async def go():
+        lines: list[str] = []
+
+        async def emit(m):
+            lines.append(m)
+
+        lv = Live(emit, {"naam": "Gevonden: {v}"})
+        t = '{"processen": [{"naam": "Offertes \\"maken\\"", "x": 1}, {"naam": "Plan'
+        await lv.on_text(t)
+        await lv.on_text(t + 'ning"}, {"naam": "Offertes \\"maken\\""}], "n": {"naam": null}}')
+        assert lines == ['Gevonden: Offertes "maken"', "Gevonden: Planning"], lines
+
+        class Ch:  # just enough of RunChannel
+            lang, step_label = "nl", "Werkprocessen afleiden"
+
+            def __init__(self):
+                self.last_emit, self.events = time.monotonic(), []
+
+            async def emit(self, kind, message="", **data):
+                self.events.append((kind, message, data))
+                self.last_emit = time.monotonic()
+
+        class Slow:
+            async def json(self, prompt, **kw):
+                await asyncio.sleep(2.6)
+                return {"ok": True}
+
+        ch = Ch()
+        out = await BeatLLM(Slow(), ch, every=1.0).json("x")
+        beats = [m for k, m, d in ch.events if k == "log" and d.get("beat")]
+        assert out == {"ok": True} and beats and beats[0].startswith("Nog bezig: werkprocessen afleiden ("), ch.events
+
+        import httpx  # real streaming parse against a mocked DeepInfra (only with real httpx)
+        if hasattr(httpx, "MockTransport"):
+            from app.config import settings
+            from app.llm import LLM
+
+            parts = ['{"processen": [{"naam": "Offer', 'tes"}, {"naam": "Planning"}]}']
+            body = "".join("data: " + json.dumps({"choices": [{"delta": {"content": c}}]}) + "\n\n" for c in parts) + "data: [DONE]\n\n"
+            client = httpx.AsyncClient(base_url="https://llm.test", transport=httpx.MockTransport(
+                lambda req: httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})))
+            key, settings.deepinfra_api_key = settings.deepinfra_api_key, "test"
+            try:
+                got: list[str] = []
+
+                async def emit2(m):
+                    got.append(m)
+
+                res = await LLM(client).json("x", on_text=Live(emit2, {"naam": "→ {v}"}).on_text)
+            finally:
+                settings.deepinfra_api_key = key
+            assert res == {"processen": [{"naam": "Offertes"}, {"naam": "Planning"}]} and got == ["→ Offertes", "→ Planning"], (res, got)
+            return "stream parsed"
+        return "stream parse skipped (no httpx)"
+
+    print("✓ live log — streamed values, heartbeat while quiet;", asyncio.run(go()))
+
+
 if __name__ == "__main__":
     unit_tests()
     tender_unit_tests()
     read_site_test()
+    live_log_test()
     asyncio.run(graph_tests())
     http_test()
     print("all good")

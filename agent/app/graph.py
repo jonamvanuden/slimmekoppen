@@ -30,6 +30,7 @@ from .tools.tenders import gather_opportunities
 from . import profiles as PROFILES
 from .jobs import JOBS, Ctx, site_review_job
 from .quality import assess as assess_quality
+from .live import Live
 from .tools.search import find_competitors, web_search
 from .tools.web import Page, pages_digest, read_site
 
@@ -293,6 +294,12 @@ async def research_company(state: State, config: RunnableConfig) -> State:
             P.PROFILE.format(website=state["website"], pages=source("website", pages_digest(pages, 2500, 22000), 22500)),
             max_tokens=900,
             fast=True,
+            on_text=Live(lambda m: ch.emit("log", m), {
+                "bedrijfsnaam": ch_l(ch, "Bedrijf herkend: {v}", "Unternehmen erkannt: {v}"),
+                "omschrijving": ch_l(ch, "Wat ze doen: {v}", "Was sie tun: {v}"),
+                "doelgroep": ch_l(ch, "Klanten: {v}", "Kunden: {v}"),
+                "toon": ch_l(ch, "Schrijfstijl: {v}", "Schreibstil: {v}"),
+            }).on_text,
         )
         log.info("profile LLM %.1fs", time.monotonic() - t)
     except LLMError as e:
@@ -308,7 +315,7 @@ async def research_company(state: State, config: RunnableConfig) -> State:
     prices = profile.get("prijzen") or []
     await ch.emit("fact", f"{len(prices)} prijs/prijzen gevonden op de website" if prices else "Geen prijzen op de website gevonden")
     if profile.get("toon"):
-        await ch.emit("fact", f"Schrijfstijl: {profile['toon']} (aanspreekvorm: {profile.get('aanspreekvorm', 'u')})")
+        await ch.emit("fact", f"Aanspreekvorm: {profile.get('aanspreekvorm', 'u')}")
     quality = assess_quality(site_pages, profile, info, lang)
     await _emit_quality(ch, quality)
     await ch.step_done(f"Profiel van {name} klaar")

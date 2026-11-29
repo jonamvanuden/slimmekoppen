@@ -20,6 +20,7 @@ from . import kb as KBM
 from .config import settings
 from .catalog import BY_ID, llm_catalog
 from .events import RunChannel
+from .live import Live
 from .llm import LLM, LLMError, source
 from .tools.search import Hit, find_competitors, is_directory, web_search
 from .tools.web import Page, pages_digest, read_site
@@ -54,6 +55,11 @@ class Ctx:
     def profile_json(self, limit: int = 3500) -> str:
         p = {k: v for k, v in self.profile.items() if k not in ("zoektermen_concurrenten",)}
         return json.dumps(p, ensure_ascii=False)[:limit]
+
+    def live(self, watch: dict[str, tuple[str, str]]) -> dict[str, Any]:
+        """kwargs for llm.json: stream the answer and log each finished value of the watched keys."""
+        lv = Live(lambda m: self.ch.emit("log", m), {k: self.L(*v) for k, v in watch.items()})
+        return {"on_text": lv.on_text}
 
     async def step(self, key: str, nl: str, de: str) -> None:
         await self.ch.step(key, self.L(nl, de))
@@ -160,10 +166,16 @@ def _unwrap(data: dict[str, Any], need: tuple[str, ...]) -> dict[str, Any]:
     return low
 
 
-async def ask(ctx: Ctx, prompt: str, need: tuple[str, ...], **kw: Any) -> dict[str, Any]:
-    """LLM JSON that must contain `need` (non-empty). Unwraps wrappers and asks once more when keys are missing."""
+async def ask(ctx: Ctx, prompt: str, need: tuple[str, ...], watch: dict[str, tuple[str, str]] | None = None,
+              **kw: Any) -> dict[str, Any]:
+    """LLM JSON that must contain `need` (non-empty). Unwraps wrappers and asks once more when keys are missing.
+    `watch`: keys whose values are logged live while the answer streams in (keeps the console moving)."""
     data: dict[str, Any] = {}
     for attempt in range(2):
+        if attempt:
+            await ctx.log("Antwoord was onvolledig — ik vraag het nog een keer…", "Antwort war unvollständig – ich frage noch einmal…")
+        if watch:
+            kw.update(ctx.live(watch))
         extra = "" if attempt == 0 else (
             "\n\nLET OP: je vorige antwoord miste " + ", ".join(f'"{k}"' for k in need)
             + ". Geef exact het gevraagde JSON-object op het hoogste niveau, met die sleutels gevuld, zonder commentaar.")
@@ -257,7 +269,8 @@ async def website_review(ctx: Ctx) -> dict[str, Any]:
     try:
         r = await ask(ctx, SITE_REVIEW.format(bedrijf=ctx.company, website=ctx.state["website"], score=q.get("score", 0),
                                               bronnen=source("website", blob, 9500), checks=checks),
-                      need=("samenvatting", "verbeterpunten"), max_tokens=1200)
+                      need=("samenvatting", "verbeterpunten"), watch={"punt": ("Verbeterpunt: {v}", "Verbesserung: {v}")},
+                      max_tokens=1200)
     except LLMError:
         r = {}
     improvements = [{"point": str(x.get("punt") or ""), "why": str(x.get("waarom") or ""), "example": str(x.get("voorbeeld") or "")}
@@ -316,7 +329,7 @@ async def profile_job(ctx: Ctx) -> dict[str, Any]:
                   "Prüfen, welche digitalen Mitarbeiter diesem Unternehmen am meisten bringen…")
     try:
         data = await ctx.llm.json(RECOMMEND.format(bedrijf=ctx.company, profiel=ctx.profile_json(), catalogus=llm_catalog()),
-                                  max_tokens=1100, fast=True)
+                                  max_tokens=1100, fast=True, **ctx.live({'titel': ('Idee: {v}', 'Idee: {v}')}))
     except LLMError:
         data = {}
     recs: dict[str, dict[str, Any]] = {}
@@ -389,7 +402,7 @@ Max 8 kansen, beste eerst. Liever 3 echte dan 8 vage."""
 async def hidden_revenue(ctx: Ctx) -> dict[str, Any]:
     await ctx.step("market", "Markt afbakenen", "Markt eingrenzen")
     plan = await ctx.llm.json(HR_PLAN.format(bedrijf=ctx.company, profiel=ctx.profile_json(), taal="Duits" if ctx.lang == "de" else "Nederlands"),
-                              max_tokens=600, fast=True)
+                              max_tokens=600, fast=True, **ctx.live({'markt': ('Markt: {v}', 'Markt: {v}'), 'regio': ('Regio: {v}', 'Region: {v}')}))
     await ctx.fact(f"Markt: {plan.get('markt', '—')} · regio {plan.get('regio', '—')}",
                    f"Markt: {plan.get('markt', '—')} · Region {plan.get('regio', '—')}")
     await ctx.done("Zoekplan klaar", "Suchplan fertig")
@@ -407,7 +420,7 @@ async def hidden_revenue(ctx: Ctx) -> dict[str, Any]:
     await ctx.step("distill", "Kansen destilleren", "Chancen herausarbeiten")
     blob = "\n\n".join(f"[{h['id']}] {h['title']} — {h['url']}\n{h['snippet']}\n{texts.get(h['url'], '')[:1200]}" for h in hits)
     data = await ask(ctx, HR_DISTILL.format(bedrijf=ctx.company, markt=plan.get("markt", ""), regio=plan.get("regio", ""),
-                                                bronnen=source("zoekresultaten", blob, 24000)), need=('kansen',), max_tokens=2200)
+                                                bronnen=source("zoekresultaten", blob, 24000)), need=('kansen',), watch={'wat': ('Kans: {v}', 'Chance: {v}')}, max_tokens=2200)
     by = {h["id"]: h for h in hits}
     kansen = keep_known(data.get("kansen") or [], set(by))[:8]
     await ctx.done(f"{len(kansen)} concrete kansen", f"{len(kansen)} konkrete Chancen")
@@ -468,7 +481,7 @@ async def quote_factory(ctx: Ctx) -> dict[str, Any]:
         inq = {"klant": L("Klant", "Kunde"), "bedrijf_klant": None, "onderwerp": L("Offerteaanvraag", "Angebotsanfrage"), "aanvraag": own}
         await ctx.log("Ingevoerde aanvraag gebruikt", "Eingegebene Anfrage verwendet")
     else:
-        inq = await ctx.llm.json(QF_INQUIRY.format(bedrijf=ctx.company, profiel=ctx.profile_json()), max_tokens=500, temperature=0.7)
+        inq = await ctx.llm.json(QF_INQUIRY.format(bedrijf=ctx.company, profiel=ctx.profile_json()), max_tokens=500, temperature=0.7, **ctx.live({'klant': ('Klant: {v}', 'Kunde: {v}'), 'onderwerp': ('Aanvraag: {v}', 'Anfrage: {v}')}))
         await ctx.fact(f"Voorbeeldaanvraag van {inq.get('klant')}: {inq.get('onderwerp')}",
                        f"Beispielanfrage von {inq.get('klant')}: {inq.get('onderwerp')}")
     await ctx.done("Aanvraag ligt klaar", "Anfrage liegt vor")
@@ -480,7 +493,7 @@ async def quote_factory(ctx: Ctx) -> dict[str, Any]:
 
     await ctx.step("execute", "Offerte opstellen", "Angebot erstellen")
     q = await ask(ctx, QF_QUOTE.format(bedrijf=ctx.company, profiel=ctx.profile_json(5000), aanvraag=source("aanvraag", inq.get("aanvraag", ""), 3000),
-                                           aanspreekvorm=ctx.profile.get("aanspreekvorm") or "u"), need=('regels',), max_tokens=1800)
+                                           aanspreekvorm=ctx.profile.get("aanspreekvorm") or "u"), need=('regels',), watch={'omschrijving': ('Offerteregel: {v}', 'Position: {v}')}, max_tokens=1800)
     vat = 0.19 if ctx.lang == "de" else 0.21
     lines = []
     for r in q.get("regels") or []:
@@ -565,7 +578,7 @@ async def competitors(ctx: Ctx) -> dict[str, Any]:
     for i, h in enumerate(found):
         blocks.append(f"### C{i + 1}: {names[i]} ({h.url})\n{sites.get(h.url, '')}")
     blocks.append("### Online vermeldingen\n" + "\n".join(f"[{x['id']}] {x['title']} — {x['url']}: {x['snippet']}" for x in rev + news))
-    data = await ask(ctx, CI.format(bedrijf=ctx.company, profiel=ctx.profile_json(), bronnen=source("concurrenten", "\n\n".join(blocks), 26000)), need=('concurrenten',),
+    data = await ask(ctx, CI.format(bedrijf=ctx.company, profiel=ctx.profile_json(), bronnen=source("concurrenten", "\n\n".join(blocks), 26000)), need=('concurrenten',), watch={'naam': ('Concurrent: {v}', 'Wettbewerber: {v}'), 'titel': ('Manier om te winnen: {v}', 'Weg zu gewinnen: {v}')},
                               max_tokens=3200)
     srcs = {x["id"]: x for x in rev + news}
     comps = (data.get("concurrenten") or [])[:5]
@@ -675,7 +688,7 @@ Geef JSON: {{"samenvatting": str, "partners": [{{"id": str, "naam": str, "overla
 async def partners(ctx: Ctx) -> dict[str, Any]:
     L = ctx.L
     await ctx.step("partner_types", "Partnertypes bepalen", "Partnertypen bestimmen")
-    plan = await ctx.llm.json(PA_TYPES.format(bedrijf=ctx.company, profiel=ctx.profile_json()), max_tokens=700, fast=True)
+    plan = await ctx.llm.json(PA_TYPES.format(bedrijf=ctx.company, profiel=ctx.profile_json()), max_tokens=700, fast=True, **ctx.live({'type': ('Soort partner: {v}', 'Partnertyp: {v}')}))
     types = [t for t in plan.get("types") or [] if isinstance(t, dict) and t.get("zoekopdracht")][:5]
     for t in types:
         await ctx.fact(f"{t.get('type')}: {t.get('waarom', '')}")
@@ -703,7 +716,7 @@ async def partners(ctx: Ctx) -> dict[str, Any]:
     await ctx.step("execute", "Voorstellen schrijven", "Vorschläge schreiben")
     blob = "\n\n".join(f"[{c['id']}] ({c['type']}) {c['title']} — {c['url']}\n{c['snippet']}\n{texts.get(c['url'], '')[:900]}" for c in cands[:14])
     data = await ask(ctx, PA_WRITE.format(bedrijf=ctx.company, profiel=ctx.profile_json(), bronnen=source("kandidaten", blob, 20000),
-                                              vorm=ctx.profile.get("aanspreekvorm") or "u"), need=('partners',), max_tokens=3000)
+                                              vorm=ctx.profile.get("aanspreekvorm") or "u"), need=('partners',), watch={'naam': ('Partner: {v}', 'Partner: {v}'), 'idee': ('Idee: {v}', 'Idee: {v}')}, max_tokens=3000)
     by = {c["id"]: c for c in cands}
     ps = keep_known(data.get("partners") or [], set(by))[:6]
     await ctx.done(f"{len(ps)} voorstellen klaar", f"{len(ps)} Vorschläge fertig")
@@ -741,7 +754,7 @@ Geef JSON:
 async def procurement(ctx: Ctx) -> dict[str, Any]:
     L = ctx.L
     await ctx.step("purchases", "Inkoop in kaart brengen", "Einkauf erfassen")
-    plan = await ctx.llm.json(PR_PLAN.format(bedrijf=ctx.company, profiel=ctx.profile_json()), max_tokens=700, fast=True)
+    plan = await ctx.llm.json(PR_PLAN.format(bedrijf=ctx.company, profiel=ctx.profile_json()), max_tokens=700, fast=True, **ctx.live({'categorie': ('Inkoopcategorie: {v}', 'Einkaufskategorie: {v}')}))
     cats = [c for c in plan.get("inkoop") or [] if isinstance(c, dict) and c.get("zoekopdracht")][:5]
     for c in cats:
         await ctx.fact(f"{c.get('categorie')}: {c.get('voorbeeldproduct')}")
@@ -760,7 +773,7 @@ async def procurement(ctx: Ctx) -> dict[str, Any]:
 
     await ctx.step("execute", "Vergelijken", "Vergleichen")
     blob = "\n\n".join(f"[{h['id']}] ({h['cat']}) {h['title']} — {h['url']}\n{h['snippet']}\n{texts.get(h['url'], '')[:1000]}" for h in hits_all)
-    data = await ask(ctx, PR_CMP.format(bedrijf=ctx.company, bronnen=source("leveranciers", blob, 24000)), need=('categorieen',), max_tokens=2600)
+    data = await ask(ctx, PR_CMP.format(bedrijf=ctx.company, bronnen=source("leveranciers", blob, 24000)), need=('categorieen',), watch={'categorie': ('Categorie: {v}', 'Kategorie: {v}'), 'leverancier': ('Leverancier: {v}', 'Lieferant: {v}')}, max_tokens=2600)
     by = {h["id"]: h for h in hits_all}
     await ctx.done("Vergelijking klaar", "Vergleich fertig")
     out = [f"## {L('Inkoopscan', 'Einkaufsanalyse')}: {ctx.company}", "", data.get("samenvatting", ""), "",
@@ -813,7 +826,7 @@ async def campaign(ctx: Ctx) -> dict[str, Any]:
     await ctx.done(f"{len(news)} actuele berichten", f"{len(news)} aktuelle Meldungen")
     await ctx.step("execute", "Campagne maken", "Kampagne erstellen")
     nblob = "\n".join(f"[{n['id']}] {n['title']} ({n['age']}) — {n['url']}: {n['snippet']}" for n in news) or "(geen)"
-    data = await ask(ctx, CA.format(bedrijf=ctx.company, profiel=ctx.profile_json(4500), nieuws=source("nieuws", nblob, 6000)), need=('idee', 'landing', 'posts'),
+    data = await ask(ctx, CA.format(bedrijf=ctx.company, profiel=ctx.profile_json(4500), nieuws=source("nieuws", nblob, 6000)), need=('idee', 'landing', 'posts'), watch={'idee': ('Idee: {v}', 'Idee: {v}'), 'kop': ('Landingspagina: {v}', 'Landingpage: {v}'), 'onderwerp': ('Salesmail: {v}', 'Sales-Mail: {v}'), 'naam': ('Aanbod: {v}', 'Angebot: {v}')},
                               max_tokens=3000, temperature=0.6)
     await ctx.fact(f"Idee: {data.get('idee', '')}", f"Idee: {data.get('idee', '')}")
     await ctx.done("Campagne klaar", "Kampagne fertig")
@@ -859,7 +872,7 @@ eerste 30 dagen, risico. Geef JSON:
 async def next_market(ctx: Ctx) -> dict[str, Any]:
     L = ctx.L
     await ctx.step("markets", "Markten verkennen", "Märkte erkunden")
-    plan = await ctx.llm.json(NM_PLAN.format(bedrijf=ctx.company, profiel=ctx.profile_json()), max_tokens=800, fast=True)
+    plan = await ctx.llm.json(NM_PLAN.format(bedrijf=ctx.company, profiel=ctx.profile_json()), max_tokens=800, fast=True, **ctx.live({'naam': ('Markt: {v}', 'Markt: {v}')}))
     mkts = [m for m in plan.get("markten") or [] if isinstance(m, dict)][:3]
     for m in mkts:
         await ctx.fact(f"{m.get('naam')} ({m.get('soort')}): {m.get('waarom', '')}")
@@ -878,7 +891,7 @@ async def next_market(ctx: Ctx) -> dict[str, Any]:
 
     await ctx.step("execute", "Plan schrijven", "Plan schreiben")
     blob = "\n".join(f"[{c['id']}] ({c['markt']}) {c['title']} — {c['url']}: {c['snippet']}" for c in cands[:45])
-    data = await ask(ctx, NM_WRITE.format(bedrijf=ctx.company, profiel=ctx.profile_json(), bronnen=source("markten", blob, 18000)), need=('markten',),
+    data = await ask(ctx, NM_WRITE.format(bedrijf=ctx.company, profiel=ctx.profile_json(), bronnen=source("markten", blob, 18000)), need=('markten',), watch={'naam': ('Markt: {v}', 'Markt: {v}'), 'propositie': ('Propositie: {v}', 'Angebot: {v}')},
                               max_tokens=3000)
     by = {c["id"]: c for c in cands}
     await ctx.done("Plan klaar", "Plan fertig")
@@ -901,10 +914,10 @@ NA_DESIGN = """Breng de waarschijnlijke werkprocessen van {bedrijf} in kaart. Pr
 
 Geef JSON:
 {{
-  "processen": [{{"naam": str, "hoe_vaak": str, "minuten_per_keer": number, "repeterend": str, "automatiseerbaar": number}}],   // 6-8, automatiseerbaar 0-100
+  "processen": [{{"naam": str, "hoe_vaak": str, "minuten_per_keer": number, "repeterend": str, "automatiseerbaar": number}}],   // 6, automatiseerbaar 0-100
   "automatiseringen": [{{"naam": str, "trigger": str, "stappen": [str], "resultaat": str, "uren_per_maand": number}}],         // 3, grootste winst eerst
   "demo": {{"automatisering": str, "invoer_soort": str,                                                                      // de eerste automatisering
-           "voorbeelden": [{{"van": str, "onderwerp": str, "inhoud": str}}]}}                                                // 5 realistische, fictieve inkomende items
+           "voorbeelden": [{{"van": str, "onderwerp": str, "inhoud": str}}]}}                                                // 4 realistische, fictieve inkomende items, inhoud max 40 woorden
 }}"""
 
 NA_RUN = """Voer deze automatisering uit voor {bedrijf}: "{auto}". Stappen: {stappen}
@@ -920,7 +933,7 @@ Geef JSON: {{"uitvoer": [{{"nr": number, "categorie": str, "kerngegevens": str, 
 async def no_admin(ctx: Ctx) -> dict[str, Any]:
     L = ctx.L
     await ctx.step("workflows", "Werkprocessen afleiden", "Arbeitsabläufe ableiten")
-    d = await ask(ctx, NA_DESIGN.format(bedrijf=ctx.company, profiel=ctx.profile_json()), need=('processen', 'automatiseringen'), max_tokens=2600)
+    d = await ask(ctx, NA_DESIGN.format(bedrijf=ctx.company, profiel=ctx.profile_json()), need=('processen', 'automatiseringen'), watch={'naam': ('Gevonden: {v}', 'Gefunden: {v}'), 'invoer_soort': ('Voorbeelden maken van: {v}', 'Beispiele erstellen für: {v}'), 'onderwerp': ('Voorbeeld: {v}', 'Beispiel: {v}')}, max_tokens=2000)
     procs = [x for x in d.get("processen") or [] if isinstance(x, dict)][:8]
     for x in sorted(procs, key=lambda x: -(_num(x.get("automatiseerbaar")) or 0))[:3]:
         await ctx.fact(f"{x.get('naam')}: {x.get('hoe_vaak')} · ~{_num(x.get('minuten_per_keer')) or 0:g} min · {int(_num(x.get('automatiseerbaar')) or 0)}% automatiseerbaar",
@@ -940,7 +953,7 @@ async def no_admin(ctx: Ctx) -> dict[str, Any]:
     await ctx.log(f"{len(samples)} voorbeelden van “{demo.get('invoer_soort', '')}” verwerken…", f"{len(samples)} Beispiele „{demo.get('invoer_soort', '')}“ verarbeiten…")
     blob = "\n\n".join(f"[{i}] Van: {s.get('van')}\nOnderwerp: {s.get('onderwerp')}\n{s.get('inhoud')}" for i, s in enumerate(samples, 1))
     run = await ask(ctx, NA_RUN.format(bedrijf=ctx.company, auto=first.get("naam", ""), stappen="; ".join(_strs(first.get("stappen"), 8)),
-                                           profiel=ctx.profile_json(2000), voorbeelden=source("voorbeelden", blob, 8000)), need=('uitvoer',), max_tokens=2600)
+                                           profiel=ctx.profile_json(2000), voorbeelden=source("voorbeelden", blob, 8000)), need=('uitvoer',), watch={'actie_gedaan': ('Gedaan: {v}', 'Erledigt: {v}')}, max_tokens=2600)
     outp = [o for o in run.get("uitvoer") or [] if isinstance(o, dict)]
     await ctx.done(f"{len(outp)} items verwerkt", f"{len(outp)} Vorgänge verarbeitet")
 

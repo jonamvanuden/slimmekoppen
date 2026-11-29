@@ -864,6 +864,8 @@ function RunView({
   }, [run.events, planned]);
 
   const sources = run.events.filter((e) => e.kind === "source");
+  // "Nog bezig … (14 s)" heartbeats: show only the latest of a row, so the line ticks instead of piling up
+  const shown = run.events.filter((e, i, all) => !(e.data?.beat && all[i + 1]?.data?.beat));
   const lastT = run.events.length ? run.events[run.events.length - 1].t : 0;
   const elapsed = phase === "running" ? now - run.startedAt : lastT;
   const progress = steps.length ? Math.round((steps.filter((s) => s.status === "done").length / steps.length) * 100) : 0;
@@ -915,7 +917,7 @@ function RunView({
             </span>
           </div>
           <ol className="console-log" ref={logRef} aria-live="polite">
-            {run.events.map((e) =>
+            {shown.map((e) =>
               skin === "henk" ? <ChatLine key={e.seq} e={e} name={persona.name} t={t} /> : <LogLine key={e.seq} e={e} t={t} />,
             )}
             {phase === "running" && (
@@ -1002,7 +1004,7 @@ function LogLine({ e, t }: { e: RunEvent; t: Dict }) {
   const msg =
     e.kind === "result" ? fmt(t.l_result, { msg: e.message }) : e.kind === "roi" ? t.l_roi : e.kind === "done" ? t.l_done : e.message;
   return (
-    <li className={`ln ${cls[e.kind] ?? ""}`}>
+    <li className={`ln ${cls[e.kind] ?? ""} ${e.data?.beat ? "ln-beat" : ""}`}>
       {stamp}
       <span>
         {prefix[e.kind] ?? "·"} {msg}

@@ -7,7 +7,7 @@ import json
 import logging
 import re
 import time
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 import httpx
 
@@ -55,7 +55,9 @@ class LLM:
         max_tokens: int = 1400,
         temperature: float = 0.3,
         fast: bool = False,
+        on_text: Callable[[str], Awaitable[None]] | None = None,
     ) -> str:
+        """`on_text`: stream the answer and get the text so far after every chunk (keeps the live log moving)."""
         if not settings.deepinfra_api_key:
             raise LLMError("DEEPINFRA_API_KEY ontbreekt")
         body: dict[str, Any] = {
@@ -76,6 +78,17 @@ class LLM:
         read_timeout = min(150.0, 25.0 + max_tokens / 25)
         for attempt in range(3):
             t0 = time.monotonic()
+            if on_text is not None and attempt == 0:  # stream; on any trouble the retries fall back to a plain request
+                try:
+                    content = await self._stream(client, body, on_text)
+                    log.info("LLM %s (stream): %.1fs, ~%d chars", body["model"], time.monotonic() - t0, len(content))
+                    return strip_thinking(content)
+                except LLMFatal:
+                    raise
+                except (httpx.HTTPError, LLMError, KeyError, ValueError) as e:
+                    log.warning("LLM %s stream failed after %.1fs: %r — retrying without streaming", body["model"], time.monotonic() - t0, e)
+                    last = e
+                    continue
             try:
                 r = await client.post("/chat/completions", json=body, timeout=httpx.Timeout(read_timeout, connect=10.0))
                 if r.status_code in (401, 403):
@@ -100,6 +113,36 @@ class LLM:
     async def json(self, prompt: str, **kw: Any) -> dict[str, Any]:
         text = await self.chat(prompt, json_mode=True, **kw)
         return parse_json(text)
+
+    async def _stream(self, client: httpx.AsyncClient, body: dict[str, Any], on_text: Callable[[str], Awaitable[None]]) -> str:
+        text = ""
+        # a stream that goes quiet for 30 s is stalled (the total length is bounded by max_tokens)
+        async with client.stream("POST", "/chat/completions", json={**body, "stream": True},
+                                 timeout=httpx.Timeout(30.0, connect=10.0)) as r:
+            if r.status_code in (401, 403):
+                raise LLMFatal("DeepInfra weigert de API-sleutel (controleer DEEPINFRA_API_KEY)")
+            if r.status_code >= 400:
+                await r.aread()
+                raise LLMError(f"DeepInfra {r.status_code}")
+            async for line in r.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    delta = (json.loads(data)["choices"][0].get("delta") or {}).get("content") or ""
+                except (ValueError, KeyError, IndexError, TypeError):
+                    continue
+                if delta:
+                    text += delta
+                    try:
+                        await on_text(text)
+                    except Exception:  # noqa: BLE001 — progress reporting must never break the answer
+                        pass
+        if not text.strip():
+            raise LLMError("leeg antwoord")
+        return text
 
     async def aclose(self) -> None:
         if self._client is not None:

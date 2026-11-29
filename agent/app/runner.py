@@ -10,6 +10,7 @@ from typing import Any
 from .config import settings
 from .events import Channels
 from .i18n import LANG_NOTE
+from .live import BeatLLM
 from .llm import LLM, LangLLM
 from .store import Store
 
@@ -35,7 +36,7 @@ class Runner:
         pages = list(state.pop("_pages", None) or [])
         lang = state.get("lang", "nl")
         ch = self.channels.get(run_id) or self.channels.create(run_id, lang)
-        llm = LangLLM(self.llm, LANG_NOTE[lang]) if lang in LANG_NOTE else self.llm
+        llm = BeatLLM(LangLLM(self.llm, LANG_NOTE[lang]) if lang in LANG_NOTE else self.llm, ch)
         if self.sem.locked():
             self.waiting += 1
             await ch.emit("queue", f"Even geduld: er {'is' if self.waiting == 1 else 'zijn'} {self.waiting} demo('s) voor je bezig…")

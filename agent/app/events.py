@@ -25,6 +25,8 @@ class RunChannel:
         self.subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
         self.closed = False
         self.current_step: str | None = None
+        self.step_label = ""
+        self.last_emit = time.monotonic()
 
     async def emit(self, kind: str, message: str = "", **data: Any) -> dict[str, Any]:
         event = {
@@ -36,6 +38,7 @@ class RunChannel:
             **({"data": data} if data else {}),
         }
         self.history.append(event)
+        self.last_emit = time.monotonic()
         for q in list(self.subscribers):
             q.put_nowait(event)
         try:
@@ -48,6 +51,7 @@ class RunChannel:
 
     async def step(self, key: str, label: str) -> None:
         self.current_step = key
+        self.step_label = translate(self.lang, label)
         await self.emit("step", label, step=key, status="start")
 
     async def step_done(self, summary: str = "") -> None:
