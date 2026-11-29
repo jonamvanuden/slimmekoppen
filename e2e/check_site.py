@@ -68,7 +68,13 @@ async def test_host(browser, host: str) -> None:
     page = await ctx.new_page()
     errors: list[str] = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
+    page.on(
+        "response",
+        lambda resp: errors.append(f"{resp.status} {resp.url}")
+        if resp.status >= 400 and "/bestaat-niet" not in resp.url
+        else None,
+    )
 
     r = await page.goto(base, wait_until="networkidle")
     if not r or r.status != 200:
