@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AGENT, startRun, type Roi, type RunEvent, type RunResult, type TaskKey } from "@/lib/agent";
 import { ACCEPT, COMMON_STEPS, TASKS, taskByKey } from "@/lib/tasks";
+import Avatar, { PERSONAS } from "./Avatar";
 import LeadForm from "./LeadForm";
+import { useSkin } from "./SkinProvider";
 import Markdown from "./Markdown";
 import RoiCalculator, { type RoiValues } from "./RoiCalculator";
 import {
@@ -51,7 +53,10 @@ const host = (url: string) => {
   }
 };
 
+const CONSOLE_TITLE = { sanne: "Live uitvoering", henk: "Chat", noor: "Werkbon" } as const;
+
 export default function DemoStudio() {
+  const skin = useSkin();
   const [website, setWebsite] = useState("");
   const [task, setTask] = useState<TaskKey>("inquiry");
   const [text, setText] = useState("");
@@ -78,6 +83,7 @@ export default function DemoStudio() {
   const resultRef = useRef<HTMLDivElement | null>(null);
 
   const meta = taskByKey(task);
+  const persona = PERSONAS[task];
 
   useEffect(() => () => esRef.current?.close(), []);
 
@@ -140,7 +146,7 @@ export default function DemoStudio() {
       return setFormError("Plak een bericht, beschrijf de taak of upload een document.");
     setSubmitting(true);
     try {
-      const run = await startRun({ website, task, text, file });
+      const run = await startRun({ website, task, text, file, skin });
       setEvents([]);
       setResult(null);
       setRoi(null);
@@ -279,10 +285,19 @@ export default function DemoStudio() {
                       className={`task-tile ${task === t.key ? "on" : ""}`}
                       onClick={() => setTask(t.key)}
                     >
-                      <span className="task-icon">
-                        <Icon size={24} />
-                      </span>
+                      {skin === "henk" ? (
+                        <Avatar p={PERSONAS[t.key]} size={52} className="task-avatar" />
+                      ) : (
+                        <span className="task-icon">
+                          <Icon size={24} />
+                        </span>
+                      )}
                       <span className="task-text">
+                        {skin === "henk" && (
+                          <small className="task-who">
+                            {PERSONAS[t.key].name} · {PERSONAS[t.key].role}
+                          </small>
+                        )}
                         <strong>{t.label}</strong>
                         <span>{t.short}</span>
                       </span>
@@ -358,7 +373,14 @@ export default function DemoStudio() {
           <div className="studio-submit">
             {formError && <p className="form-msg error">{formError}</p>}
             <button className="btn btn-primary btn-lg" disabled={submitting}>
-              {submitting ? "Starten…" : "Laat de digitale medewerker aan de slag gaan"} <ArrowRight />
+              {submitting
+                ? "Starten…"
+                : skin === "henk"
+                  ? `Geef ${persona.name} deze taak`
+                  : skin === "noor"
+                    ? "Werkbon indienen"
+                    : "Laat de digitale medewerker aan de slag gaan"}{" "}
+              <ArrowRight />
             </button>
             <span className="muted small">Gratis · geen account nodig · klaar in ± 1 minuut</span>
           </div>
@@ -366,10 +388,23 @@ export default function DemoStudio() {
       ) : (
         <>
           <div className="run-head">
-            <div>
-              <span className={`live-dot ${phase}`} />
+            <div className="run-who">
+              {skin === "henk" ? (
+                <Avatar p={persona} size={40} className="run-avatar" />
+              ) : (
+                <span className={`live-dot ${phase}`} />
+              )}
               <strong>
-                {phase === "running" ? "Aan het werk" : phase === "done" ? "Klaar" : "Gestopt"}
+                {skin === "henk" ? `${persona.name} ` : ""}
+                {phase === "running"
+                  ? skin === "henk"
+                    ? "is aan het werk"
+                    : "Aan het werk"
+                  : phase === "done"
+                    ? skin === "henk"
+                      ? "is klaar"
+                      : "Klaar"
+                    : "Gestopt"}
               </strong>{" "}
               <span className="muted">
                 · {meta.label} voor {host(runSite)}
@@ -391,12 +426,15 @@ export default function DemoStudio() {
                 <i />
                 <i />
                 <i />
-                <span>Live uitvoering</span>
+                <span>
+                  {skin === "henk" ? `Chat met ${persona.name}` : CONSOLE_TITLE[skin]}
+                  {skin === "noor" && runId ? ` #${runId.slice(0, 6).toUpperCase()}` : ""}
+                </span>
               </div>
               <ol className="console-log" ref={logRef} aria-live="polite">
-                {events.map((e) => (
-                  <LogLine key={e.seq} e={e} />
-                ))}
+                {events.map((e) =>
+                  skin === "henk" ? <ChatLine key={e.seq} e={e} name={persona.name} /> : <LogLine key={e.seq} e={e} />,
+                )}
                 {phase === "running" && (
                   <li className="ln ln-cursor">
                     <span className="ln-t">{mmss(elapsed)}</span>
@@ -487,7 +525,8 @@ export default function DemoStudio() {
                 />
                 <div className="card hire-card">
                   <h3>
-                    Elke dag zo’n collega? <span className="accent-text">Vanaf € 500 per maand.</span>
+                    {skin === "henk" ? `${persona.name} elke dag in je team?` : "Elke dag zo’n collega?"}{" "}
+                    <span className="accent-text">Vanaf € 500 per maand.</span>
                   </h3>
                   <p>
                     We koppelen hem aan je mailbox, agenda of administratie. Jij houdt de controle: niets gaat de deur
@@ -553,6 +592,35 @@ function LogLine({ e }: { e: RunEvent }) {
       <span>
         {prefix[e.kind] ?? "·"} {msg}
       </span>
+    </li>
+  );
+}
+
+/** henk skin: the same events, told as a chat by the colleague doing the work. */
+function ChatLine({ e, name }: { e: RunEvent; name: string }) {
+  if (e.kind === "step" && e.data?.status === "start")
+    return (
+      <li className="chat-divider">
+        <span>{e.message}</span>
+      </li>
+    );
+  const text =
+    e.kind === "step"
+      ? `✓ ${e.message}`
+      : e.kind === "source"
+        ? `Ik lees nu: ${e.message}`
+        : e.kind === "result"
+          ? `Klaar! Hier is het: ${e.message}`
+          : e.kind === "roi"
+            ? "Ik heb ook uitgerekend wat dit je bespaart 👇"
+            : e.kind === "done"
+              ? `Taak afgerond — groetjes, ${name}`
+              : e.message;
+  const cls = { fact: "c-fact", warn: "c-warn", queue: "c-warn", error: "c-err", step: "c-ok", result: "c-ok", done: "c-ok", source: "c-src" } as Record<string, string>;
+  return (
+    <li className={`chat-msg ${cls[e.kind] ?? ""}`}>
+      <span className="chat-bubble">{text}</span>
+      <span className="chat-t">{mmss(e.t)}</span>
     </li>
   );
 }

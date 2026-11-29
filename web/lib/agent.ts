@@ -48,12 +48,13 @@ export async function startRun(input: {
   task: TaskKey;
   text: string;
   file: File | null;
+  skin?: string;
 }): Promise<{ run_id: string; website: string }> {
   const fd = new FormData();
   fd.set("website", input.website);
   fd.set("task", input.task);
   fd.set("text", input.text);
-  fd.set("utm", JSON.stringify(utm()));
+  fd.set("utm", JSON.stringify({ ...utm(), ...(input.skin ? { skin: input.skin } : {}) }));
   if (input.file) fd.set("file", input.file);
   const res = await fetch(`${AGENT}/runs`, { method: "POST", body: fd });
   const body = await res.json().catch(() => ({}));

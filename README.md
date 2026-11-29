@@ -69,6 +69,8 @@ certbot --nginx -d slimmekoppenzonderkoppijn.nl -d www.slimmekoppenzonderkoppijn
 GitHub: add the secrets `SSH_KEY` and `SSH_HOST` (the same values as firedonthire). Optional variables: `NEXT_PUBLIC_BOOKING_URL` (Calendly/Cal.com link), `NEXT_PUBLIC_CONTACT_EMAIL`.
 Each push to `main` runs the agent smoke test, type-checks and builds the site, rsyncs to `/srv/slimmekoppen` and runs `scripts/after-deploy.sh`. That script installs Python deps only when `requirements.txt` changed (the first run is slow: Docling + Chromium).
 
+Skins: `sanne.`, `henk.` and `noor.` subdomains pick the look (bare domain = sanne); leads and runs record the skin in `source`/`utm.skin`. Locally: `henk.localhost:3047` or `SKIN=henk npm run dev`.
+
 Ports: web **3047**, agent **8010**. Change them in the two services and the nginx file if they are taken.
 
 ## Not production-ready yet (deliberately out of MVP scope)

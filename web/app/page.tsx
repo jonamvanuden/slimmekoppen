@@ -1,8 +1,12 @@
 import Link from "next/link";
 import DemoStudio from "@/components/DemoStudio";
+import HeroHenk from "@/components/HeroHenk";
+import HeroNoor from "@/components/HeroNoor";
 import HeroScreen from "@/components/HeroScreen";
 import RoiCalculator from "@/components/RoiCalculator";
 import { ArrowRight, Chat, Check, FileScan, Play, Quote, Radar, Shield } from "@/components/icons";
+import { HERO } from "@/lib/skin";
+import { getSkin } from "@/lib/server-skin";
 
 const topics = [
   { label: "Klantvragen", Icon: Chat },
@@ -98,32 +102,37 @@ const faq = [
   },
 ];
 
-export default function Home() {
+export default async function Home() {
+  const skin = await getSkin();
+  const hero = HERO[skin];
   return (
     <>
       <section className="hero">
         <div className="container hero-grid">
           <div className="hero-copy">
-            <span className="eyebrow">Zonder Hoofdpijn</span>
+            <span className="eyebrow">{hero.eyebrow}</span>
             <h1>
-              Slimme digitale medewerkers die <span className="accent-text">écht werk doen</span>
+              {hero.before} <span className="accent-text">{hero.highlight}</span>
+              {hero.after && <span className="hero-after"> {hero.after}</span>}
             </h1>
-            <p className="lead">
-              Geen ingewikkelde AI-verhalen. Geen eindeloze consultancytrajecten. Probeer het zelf, met jouw eigen
-              bedrijf.
-            </p>
+            <p className="lead">{hero.lead}</p>
             <div className="hero-ctas">
               <Link href="#demo" className="btn btn-primary btn-lg">
-                Probeer het gratis <ArrowRight />
+                {hero.cta} <ArrowRight />
               </Link>
               <Link href="/contact" className="btn btn-outline btn-lg">
                 <Play /> Plan een gesprek
               </Link>
             </div>
-            <p className="hero-foot muted small">*Voorbeeld: 150 klantvragen per maand à 20 minuten, 80% overgenomen.</p>
+            {skin === "sanne" && (
+              <p className="hero-foot muted small">*Voorbeeld: 150 klantvragen per maand à 20 minuten, 80% overgenomen.</p>
+            )}
+            {skin === "noor" && (
+              <p className="hero-foot muted small">Voorbeeldtijden van de demo; handmatige tijd is een schatting.</p>
+            )}
           </div>
 
-          <HeroScreen />
+          {skin === "henk" ? <HeroHenk /> : skin === "noor" ? <HeroNoor /> : <HeroScreen />}
 
           <ul className="topics">
             {topics.map(({ label, Icon }) => (

@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans } from "next/font/google";
+import { Archivo, IBM_Plex_Mono, Nunito, Plus_Jakarta_Sans } from "next/font/google";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
+import { SkinProvider } from "@/components/SkinProvider";
+import { getSkin } from "@/lib/server-skin";
 import "./globals.css";
 
 const font = Plus_Jakarta_Sans({
@@ -9,6 +11,9 @@ const font = Plus_Jakarta_Sans({
   weight: ["400", "500", "600", "700", "800"],
   variable: "--font-sans",
 });
+const henkFont = Nunito({ subsets: ["latin"], weight: ["400", "600", "700", "800", "900"], variable: "--font-henk" });
+const noorFont = Archivo({ subsets: ["latin"], weight: ["400", "500", "700", "800", "900"], variable: "--font-noor" });
+const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-mono" });
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://slimmekoppenzonderkoppijn.nl";
 
@@ -31,13 +36,16 @@ export const metadata: Metadata = {
 
 export const viewport = { themeColor: "#ff5a1f" };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const skin = await getSkin();
   return (
-    <html lang="nl">
-      <body className={font.variable}>
-        <Header />
-        <main>{children}</main>
-        <Footer />
+    <html lang="nl" data-skin={skin}>
+      <body className={`${font.variable} ${henkFont.variable} ${noorFont.variable} ${mono.variable}`}>
+        <SkinProvider skin={skin}>
+          <Header />
+          <main>{children}</main>
+          <Footer />
+        </SkinProvider>
       </body>
     </html>
   );

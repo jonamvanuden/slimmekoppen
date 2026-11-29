@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { sendLead } from "@/lib/agent";
 import { ArrowRight, Calendar, Check } from "./icons";
+import { useSkin } from "./SkinProvider";
 
 export const INTERESTS = [
   { value: "gesprek", label: "Een vrijblijvend gesprek (30 min)" },
@@ -29,6 +30,7 @@ export default function LeadForm({
   source: string;
   compact?: boolean;
 }) {
+  const skin = useSkin();
   const [state, setState] = useState<"idle" | "sending" | "done" | "error">("idle");
   const [error, setError] = useState("");
 
@@ -50,7 +52,7 @@ export default function LeadForm({
         hp: f.get("hp"),
         run_id: runId,
         roi,
-        source,
+        source: `${source}:${skin}`,
       });
       setState("done");
     } catch (err) {

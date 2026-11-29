@@ -66,22 +66,30 @@ if [ ! -f /etc/nginx/sites-available/slimmekoppen ]; then
   ln -sf ../sites-available/slimmekoppen /etc/nginx/sites-enabled/slimmekoppen
   nginx -t && systemctl reload nginx
 fi
-# TLS: retried on every deploy until it succeeds (needs DNS pointing here)
-if command -v certbot >/dev/null 2>&1 && [ ! -d "/etc/letsencrypt/live/$DOMAIN" ]; then
-  certbot --nginx -n --redirect --agree-tos --register-unsafely-without-email -d "$DOMAIN" -d "www.$DOMAIN" \
-    || certbot --nginx -n --redirect --agree-tos --register-unsafely-without-email -d "$DOMAIN" \
-    || echo "⚠️  certbot failed — does $DOMAIN point to this server yet? It is retried on the next deploy."
+# Subdomains = skins (sanne/henk/noor). Make sure nginx answers for all of them.
+if ! grep -q '\*\.slimmekoppenzonderkoppijn.nl' /etc/nginx/sites-available/slimmekoppen; then
+  sed -i 's/server_name slimmekoppenzonderkoppijn.nl[^;]*;/server_name slimmekoppenzonderkoppijn.nl *.slimmekoppenzonderkoppijn.nl;/' /etc/nginx/sites-available/slimmekoppen
+  nginx -t && systemctl reload nginx
 fi
 
-# domain changed from slimmekoppen.nl to $DOMAIN
-if grep -q 'server_name slimmekoppen.nl' /etc/nginx/sites-available/slimmekoppen; then
-  cp deploy/nginx-slimmekoppen.conf /etc/nginx/sites-available/slimmekoppen
-  nginx -t && systemctl reload nginx
-  command -v certbot >/dev/null 2>&1 && [ ! -d "/etc/letsencrypt/live/$DOMAIN" ] && {
-    certbot --nginx -n --redirect --agree-tos --register-unsafely-without-email -d "$DOMAIN" -d "www.$DOMAIN" \
-      || certbot --nginx -n --redirect --agree-tos --register-unsafely-without-email -d "$DOMAIN" \
-      || echo "⚠️  certbot failed — does $DOMAIN point to this server yet? It is retried on the next deploy."
-  }
+# TLS for every name that already resolves; re-run (expanding the cert) whenever that set grows.
+if command -v certbot >/dev/null 2>&1; then
+  NAMES=""
+  for n in "$DOMAIN" "www.$DOMAIN" "sanne.$DOMAIN" "henk.$DOMAIN" "noor.$DOMAIN"; do
+    getent hosts "$n" >/dev/null 2>&1 && NAMES="$NAMES $n"
+  done
+  NAMES="${NAMES# }"
+  if [ -z "$NAMES" ]; then
+    echo "⚠️  no DNS records for $DOMAIN yet — HTTPS is set up on a later deploy"
+  elif [ "$NAMES" != "$(cat "$ROOT/.tls-names" 2>/dev/null || true)" ]; then
+    ARGS=""; for n in $NAMES; do ARGS="$ARGS -d $n"; done
+    if certbot --nginx -n --redirect --agree-tos --register-unsafely-without-email --expand --cert-name slimmekoppen $ARGS; then
+      echo "$NAMES" > "$ROOT/.tls-names"
+      echo "🔒 HTTPS for: $NAMES"
+    else
+      echo "⚠️  certbot failed for: $NAMES — retried on the next deploy"
+    fi
+  fi
 fi
 
 # web moved from port 3010 (taken on this server) to 3047

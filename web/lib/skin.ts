@@ -1,0 +1,41 @@
+/**
+ * One site, three looks. The subdomain picks the skin:
+ *   sanne.<domain>  — the original (orange, clean cards)          — also the default for the bare domain
+ *   henk.<domain>   — a team of illustrated digital colleagues, the live log is a chat
+ *   noor.<domain>   — "werkbon": bold print/poster look, the live log prints like a receipt
+ * Locally: henk.localhost:3047 works, or set SKIN=henk.
+ */
+export type Skin = "sanne" | "henk" | "noor";
+export const SKINS: Skin[] = ["sanne", "henk", "noor"];
+
+export function skinFromHost(host: string | null | undefined): Skin {
+  const forced = process.env.SKIN as Skin | undefined;
+  if (forced && SKINS.includes(forced)) return forced;
+  const sub = (host ?? "").toLowerCase().split(":")[0].split(".")[0];
+  return (SKINS as string[]).includes(sub) ? (sub as Skin) : "sanne";
+}
+
+export const HERO: Record<Skin, { eyebrow: string; before: string; highlight: string; after?: string; lead: string; cta: string }> = {
+  sanne: {
+    eyebrow: "Zonder Hoofdpijn",
+    before: "Slimme digitale medewerkers die",
+    highlight: "écht werk doen",
+    lead: "Geen ingewikkelde AI-verhalen. Geen eindeloze consultancytrajecten. Probeer het zelf, met jouw eigen bedrijf.",
+    cta: "Probeer het gratis",
+  },
+  henk: {
+    eyebrow: "Je nieuwe collega’s",
+    before: "Maak kennis met Henk,",
+    highlight: "Fatima, Daan en Lotte",
+    lead: "Vier digitale collega’s die klantvragen beantwoorden, offertes maken, papierwerk verwerken en de markt in de gaten houden. Geen AI-verhalen: geef ze een taak en kijk mee.",
+    cta: "Geef Henk een taak",
+  },
+  noor: {
+    eyebrow: "Werkbon nr. 001",
+    before: "Werk erin.",
+    highlight: "Werk eruit.",
+    after: "Zonder koppijn.",
+    lead: "Geen ingewikkelde AI-verhalen. Geen eindeloze consultancytrajecten. Gewoon slimme digitale medewerkers die écht werk voor je doen. Probeer het zelf, met jouw eigen bedrijf.",
+    cta: "Schrijf een werkbon",
+  },
+};

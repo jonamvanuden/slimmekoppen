@@ -86,7 +86,7 @@ async def create_run(request: Request) -> JSONResponse:
 
     try:
         utm = json.loads(str(form.get("utm") or "{}"))
-        utm = {k: str(v)[:100] for k, v in utm.items() if k in ("source", "medium", "campaign", "content", "ref")}
+        utm = {k: str(v)[:100] for k, v in utm.items() if k in ("source", "medium", "campaign", "content", "ref", "skin")}
     except (ValueError, AttributeError):
         utm = {}
 
