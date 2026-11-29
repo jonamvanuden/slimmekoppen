@@ -57,6 +57,10 @@ jobs:
             printf '%s' "$SSH_KEY" | tr -d '\r\n ' | base64 -d > ~/.ssh/id_deploy
           fi
           chmod 600 ~/.ssh/id_deploy
+          if ! ssh-keygen -y -f ~/.ssh/id_deploy >/dev/null 2>&1; then
+            echo "::error::SSH_KEY is not a valid PRIVATE key. Paste the full output of 'cat ~/.ssh/fdh_deploy' (not the .pub file), including the BEGIN/END lines."
+            exit 1
+          fi
           ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
           rsync -az --delete \
             --exclude '.git/' --exclude '.github/' \
