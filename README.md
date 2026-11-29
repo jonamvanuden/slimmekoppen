@@ -45,7 +45,7 @@ set -a; . ./.env; set +a
 uvicorn app.main:app --reload --port 8010
 
 # web (second terminal) — /agent/* is rewritten to :8010
-cd web && npm install && npm run dev   # http://localhost:3010
+cd web && npm install && npm run dev   # http://localhost:3047
 
 # smoke test without API key or heavy deps (fake LLM + fake web)
 cd agent && python -m tests.smoke
@@ -69,7 +69,7 @@ certbot --nginx -d slimmekoppen.nl -d www.slimmekoppen.nl
 GitHub: add the secrets `SSH_KEY` and `SSH_HOST` (the same values as firedonthire). Optional variables: `NEXT_PUBLIC_BOOKING_URL` (Calendly/Cal.com link), `NEXT_PUBLIC_CONTACT_EMAIL`.
 Each push to `main` runs the agent smoke test, type-checks and builds the site, rsyncs to `/srv/slimmekoppen` and runs `scripts/after-deploy.sh`. That script installs Python deps only when `requirements.txt` changed (the first run is slow: Docling + Chromium).
 
-Ports: web **3010**, agent **8010**. Change them in the two services and the nginx file if they are taken.
+Ports: web **3047**, agent **8010**. Change them in the two services and the nginx file if they are taken.
 
 ## Not production-ready yet (deliberately out of MVP scope)
 - GDPR for paying customers: DPA (verwerkersovereenkomst), an EU-hosted model/region choice, a data retention policy per customer.

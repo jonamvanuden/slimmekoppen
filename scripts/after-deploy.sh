@@ -65,11 +65,18 @@ if [ ! -f /etc/nginx/sites-available/slimmekoppen ]; then
   cp deploy/nginx-slimmekoppen.conf /etc/nginx/sites-available/slimmekoppen
   ln -sf ../sites-available/slimmekoppen /etc/nginx/sites-enabled/slimmekoppen
   nginx -t && systemctl reload nginx
-  if command -v certbot >/dev/null 2>&1; then
-    certbot --nginx -n --redirect --agree-tos --register-unsafely-without-email -d "$DOMAIN" -d "www.$DOMAIN" \
-      || certbot --nginx -n --redirect --agree-tos --register-unsafely-without-email -d "$DOMAIN" \
-      || echo "⚠️  certbot failed — does $DOMAIN point to this server yet? Re-run: certbot --nginx -d $DOMAIN"
-  fi
+fi
+# TLS: retried on every deploy until it succeeds (needs DNS pointing here)
+if command -v certbot >/dev/null 2>&1 && [ ! -d "/etc/letsencrypt/live/$DOMAIN" ]; then
+  certbot --nginx -n --redirect --agree-tos --register-unsafely-without-email -d "$DOMAIN" -d "www.$DOMAIN" \
+    || certbot --nginx -n --redirect --agree-tos --register-unsafely-without-email -d "$DOMAIN" \
+    || echo "⚠️  certbot failed — does $DOMAIN point to this server yet? It is retried on the next deploy."
+fi
+
+# web moved from port 3010 (taken on this server) to 3047
+if grep -q '127.0.0.1:3010' /etc/nginx/sites-available/slimmekoppen; then
+  sed -i 's/127.0.0.1:3010/127.0.0.1:3047/' /etc/nginx/sites-available/slimmekoppen
+  nginx -t && systemctl reload nginx
 fi
 
 chown -R www-data:www-data "$ROOT"
