@@ -5,6 +5,9 @@ After=network.target slimmekoppen-agent.service
 [Service]
 User=www-data
 WorkingDirectory=/srv/slimmekoppen/web
+# Admin login (ADMIN_USER / ADMIN_PASSWORD) is read straight from the agent's .env, so editing that one file
+# + `systemctl restart slimmekoppen-web` is enough. web/.env only adds AGENT_URL.
+EnvironmentFile=-/srv/slimmekoppen/agent/.env
 EnvironmentFile=-/srv/slimmekoppen/web/.env
 Environment=NODE_ENV=production
 ExecStart=/usr/bin/env npm start

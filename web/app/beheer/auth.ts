@@ -3,8 +3,9 @@ import { cookies } from "next/headers";
 
 export const COOKIE = "sk_admin";
 
-const USER = () => process.env.ADMIN_USER || "";
-const PASS = () => process.env.ADMIN_PASSWORD || "";
+// trim: a stray space or Windows line ending in .env must not make the login fail
+const USER = () => (process.env.ADMIN_USER || "").trim();
+const PASS = () => (process.env.ADMIN_PASSWORD || "").trim();
 
 export const configured = () => USER().length > 0 && PASS().length >= 8;
 
@@ -18,7 +19,7 @@ export function same(a: string, b: string): boolean {
 
 export function credentialsOk(user: string, pass: string): boolean {
   // compare both, always, so timing does not reveal which one was wrong
-  const u = same(user, USER());
+  const u = same(user.trim(), USER());
   const p = same(pass, PASS());
   return configured() && u && p;
 }

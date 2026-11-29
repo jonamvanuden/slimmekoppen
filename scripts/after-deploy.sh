@@ -43,19 +43,18 @@ done < agent/.env.example
 envget() { grep "^$1=" agent/.env | tail -1 | cut -d= -f2-; }
 envset() { if grep -q "^$1=" agent/.env; then sed -i "s|^$1=.*|$1=$2|" agent/.env; else echo "$1=$2" >> agent/.env; fi; }
 [ -n "$(envget ADMIN_USER)" ] || envset ADMIN_USER admin
-if [ "$(envget ADMIN_PASSWORD | wc -c)" -lt 9 ]; then
+if [ -z "$(envget ADMIN_PASSWORD)" ]; then
   envset ADMIN_PASSWORD "$(rand | head -c 20)"
   echo "🔑 generated a /beheer password — see ADMIN_USER / ADMIN_PASSWORD in $ROOT/agent/.env"
+elif [ "$(envget ADMIN_PASSWORD | tr -d '\r\n' | wc -c)" -lt 8 ]; then
+  echo "⚠️  ADMIN_PASSWORD is shorter than 8 characters — /beheer login is disabled until you make it longer"
 fi
 case "$(envget ADMIN_TOKEN)" in ''|CHANGE_ME*) envset ADMIN_TOKEN "$(rand)" ;; esac
 
 # the web app needs the login, the internal admin secret and where the agent lives
-{
-  echo "AGENT_URL=http://127.0.0.1:8010"
-  echo "ADMIN_TOKEN=$(envget ADMIN_TOKEN)"
-  echo "ADMIN_USER=$(envget ADMIN_USER)"
-  echo "ADMIN_PASSWORD=$(envget ADMIN_PASSWORD)"
-} > web/.env
+# (the web service also reads agent/.env directly; this file only adds what the web needs on top)
+echo "AGENT_URL=http://127.0.0.1:8010" > web/.env
+sed -i 's/\r$//' agent/.env   # .env edited on Windows: strip CR so passwords match
 chmod 600 web/.env agent/.env
 
 # ------------------------------------------------------------------ Python deps (only when requirements change)
@@ -151,7 +150,8 @@ for n in "$DOMAIN" "www.$DOMAIN" "sanne.$DOMAIN" "henk.$DOMAIN" "noor.$DOMAIN"; 
 done
 
 # ------------------------------------------------------------------ verify the admin dashboard renders (logged in)
-SESSION=$(printf 'slimmekoppen|%s|%s' "$(envget ADMIN_USER)" "$(envget ADMIN_PASSWORD)" | sha256sum | cut -d' ' -f1)
+unq() { sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
+SESSION=$(printf 'slimmekoppen|%s|%s' "$(envget ADMIN_USER | unq)" "$(envget ADMIN_PASSWORD | unq)" | sha256sum | cut -d' ' -f1)
 for path in /beheer /beheer/demos /beheer/aanvragen /beheer/aanvragen/csv; do
   code=$(curl -s -o /tmp/sk-admin.html -w '%{http_code}' -H "Cookie: sk_admin=$SESSION" "http://127.0.0.1:3047$path")
   if [ "$code" = 200 ] && ! grep -q 'name="password"' /tmp/sk-admin.html; then echo "   $path → ok (logged in)"; else echo "   $path → FAILED ($code)"; exit 1; fi
