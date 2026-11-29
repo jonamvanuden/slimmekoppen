@@ -1,6 +1,8 @@
 """Live click-test: opens the real site in a browser and checks every link and button works.
 
-    python e2e/check_site.py                       # all skins
+Not part of the per-push deploy: runs in the manual "Live E2E (pre-release)" workflow (.github/workflows/e2e.yml).
+
+    python e2e/check_site.py                       # all skins, no LLM runs
     SITE=slimmekoppenzonderkoppijn.nl RUN_DEMO=1 python e2e/check_site.py
 
 Leads submitted here use the honeypot field, so the form flow is tested without creating a real lead.

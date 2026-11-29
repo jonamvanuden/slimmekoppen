@@ -1,0 +1,115 @@
+# Live end-to-end tests against the deployed site. Expensive (real LLM runs), so manual only:
+# run this before a production release — Actions → "Live E2E (pre-release)" → Run workflow,
+# or:  gh workflow run e2e.yml  [-f all_demos=false] [-f demo_site=hago.nl]
+# Results land in the run summary, so there is no need to dig through logs.
+name: Live E2E (pre-release)
+
+on:
+  workflow_dispatch:
+    inputs:
+      real_demos:
+        description: "Browser: run the wizard for real (analysis + 3 demos on sanne, analysis + 1 on felix ≈ 6 LLM runs)"
+        type: boolean
+        default: true
+      all_demos:
+        description: "Server: step 1 + every demo once (≈ 14 LLM runs, ~10 min)"
+        type: boolean
+        default: true
+      demo_site:
+        description: "Website for the all-demos run"
+        type: string
+        default: "svmbouw.nl"
+  workflow_call: # so a future release workflow can gate on it
+    inputs:
+      real_demos: { type: boolean, default: true }
+      all_demos: { type: boolean, default: true }
+      demo_site: { type: string, default: "svmbouw.nl" }
+
+# never overlap with a deploy: tests would hit a restarting server
+concurrency:
+  group: live-site
+  cancel-in-progress: false
+
+env:
+  SSH_HOST: ${{ secrets.SSH_HOST }}
+  SSH_USER: ${{ secrets.SSH_USER || 'root' }}
+
+jobs:
+  probes:
+    name: Probes (LLM speed, tender sources)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/server-ssh
+        with:
+          ssh_key: ${{ secrets.SSH_KEY }}
+          ssh_host: ${{ secrets.SSH_HOST }}
+      - name: Probe from the server
+        run: |
+          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" 'bash /srv/slimmekoppen/scripts/probes.sh' | tee probes.txt
+          { echo "### Probes"; echo '```'; cat probes.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  click-test:
+    name: Browser click-test (all skins)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Playwright
+        id: pw
+        run: |
+          pip install --quiet playwright
+          echo "version=$(python -c 'import importlib.metadata as m; print(m.version("playwright"))')" >> "$GITHUB_OUTPUT"
+      - name: Cache browsers
+        id: browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - name: Install Chromium
+        run: |
+          if [ "${{ steps.browsers.outputs.cache-hit }}" = "true" ]; then
+            python -m playwright install-deps chromium >/dev/null
+          else
+            python -m playwright install --with-deps chromium >/dev/null
+          fi
+      - name: Click every button and link
+        env:
+          RUN_DEMO: ${{ inputs.real_demos && '1' || '0' }}
+        run: |
+          set -o pipefail
+          python e2e/check_site.py 2>&1 | tee click.txt
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          { echo "### Browser click-test"; echo '```'; grep -E "^[a-z]|✓|✗|problem|All buttons|      \|" click.txt || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  all-demos:
+    name: All demos (server)
+    needs: click-test # one at a time: the agent runs at most 3 jobs in parallel
+    if: ${{ !cancelled() && inputs.all_demos }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/server-ssh
+        with:
+          ssh_key: ${{ secrets.SSH_KEY }}
+          ssh_host: ${{ secrets.SSH_HOST }}
+      - name: Step 1 + every demo once
+        env:
+          DEMO_SITE: ${{ inputs.demo_site || 'svmbouw.nl' }}
+        run: |
+          set -o pipefail
+          rc=0
+          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" \
+            "cd /srv/slimmekoppen/agent && timeout 1500 .venv/bin/python ../e2e/all_demos.py '$DEMO_SITE' nl" 2>&1 | tee demos.txt || rc=$?
+          echo "---- agent log (LLM timings, crawling, warnings)"
+          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" \
+            "journalctl -u slimmekoppen-agent --since '-30 min' --no-pager -o cat | grep -E 'LLM|read_site|crawl4ai|fetch |TLS|missing|WARNING|ERROR|Traceback' | tail -150" || true
+          { echo "### All demos on $DEMO_SITE"; echo '```'; sed -n '/^=====/,$p' demos.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc

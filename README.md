@@ -67,7 +67,23 @@ certbot --nginx -d slimmekoppenzonderkoppijn.nl -d www.slimmekoppenzonderkoppijn
 ```
 
 GitHub: add the secrets `SSH_KEY` and `SSH_HOST` (the same values as firedonthire). Optional variables: `NEXT_PUBLIC_BOOKING_URL` (Calendly/Cal.com link), `NEXT_PUBLIC_CONTACT_EMAIL`.
-Each push to `main` runs the agent smoke test, type-checks and builds the site, rsyncs to `/srv/slimmekoppen` and runs `scripts/after-deploy.sh`. That script installs Python deps only when `requirements.txt` changed (the first run is slow: Docling + Chromium).
+### CI/CD
+
+| Workflow | When | What | Cost |
+|---|---|---|---|
+| **Test, build & deploy** (`deploy.yml`) | every push to `main` | agent smoke/unit test (fake LLM + fake web), type check, `next build`, rsync, `scripts/after-deploy.sh` (restart + local health, routing and admin checks) | ~3–5 min, no LLM calls |
+| **Live E2E (pre-release)** (`e2e.yml`) | manually, before a production release | probes (LLM speed, TenderNed/TED) · browser click-test of every skin · real wizard runs · step 1 + all 13 demos on the server | ~15–20 min, ≈ 20 LLM runs |
+
+Run the E2E suite before a release: Actions → *Live E2E (pre-release)* → Run workflow, or
+
+```bash
+gh workflow run e2e.yml                                  # everything
+gh workflow run e2e.yml -f all_demos=false               # click-test + wizard runs only
+gh workflow run e2e.yml -f real_demos=false -f all_demos=false   # buttons/links only, no LLM
+gh workflow run e2e.yml -f demo_site=hago.nl             # all demos against another company
+```
+
+Results are written to the run summary (no need to read logs). Both workflows share the `live-site` concurrency group, so a test run never overlaps a deploy. `after-deploy.sh` installs Python deps only when `requirements.txt` changed (the first run is slow: Docling + Chromium).
 
 Skins: `sanne.`, `henk.` and `noor.` subdomains pick the look (bare domain = sanne); leads and runs record the skin in `source`/`utm.skin`. Locally: `henk.localhost:3047` or `SKIN=henk npm run dev`.
 

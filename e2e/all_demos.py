@@ -2,6 +2,7 @@
 
     cd /srv/slimmekoppen/agent && .venv/bin/python ../e2e/all_demos.py [website] [lang]
 
+Run by the manual "Live E2E (pre-release)" workflow (.github/workflows/e2e.yml), not on every deploy.
 Talks to 127.0.0.1:8010 directly (exempt from the per-IP rate limit). Costs one LLM run per demo.
 Prints, per demo: status, duration, title and the first lines of the result, then a summary table.
 Exit code 1 if any demo failed or delivered an empty result.

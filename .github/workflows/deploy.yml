@@ -1,26 +1,20 @@
+# Development deploy: runs on every push to main. Fast on purpose — unit tests, type check, build, ship.
+# No live E2E tests and no LLM calls here; those live in e2e.yml (run it manually before a release).
 name: Test, build & deploy
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      all_demos:
-        description: "Also run step 1 + every demo once on the server"
-        type: boolean
-        default: false
-      demo_site:
-        description: "Website for the all-demos run"
-        default: "svmbouw.nl"
 
 concurrency:
-  group: deploy
+  group: live-site
   cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -28,18 +22,30 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Agent smoke test
+          cache: pip
+          cache-dependency-path: agent/requirements-test.txt
+      - name: Agent unit/smoke test
         working-directory: agent
         run: |
-          pip install --quiet starlette sse-starlette uvicorn python-multipart httpx
+          pip install --quiet -r requirements-test.txt
           python -m tests.smoke
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Cache npm + Next.js build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            web/.next/cache
+          key: web-${{ runner.os }}-${{ hashFiles('web/package.json') }}-${{ hashFiles('web/**/*.ts', 'web/**/*.tsx', 'web/**/*.css') }}
+          restore-keys: |
+            web-${{ runner.os }}-${{ hashFiles('web/package.json') }}-
+            web-${{ runner.os }}-
       - name: Install web dependencies
         working-directory: web
-        run: npm install --no-audit --no-fund
+        run: npm install --no-audit --no-fund --prefer-offline
       - name: Type check
         working-directory: web
         run: npx tsc --noEmit
@@ -52,24 +58,15 @@ jobs:
           NEXT_PUBLIC_BOOKING_URL: ${{ vars.NEXT_PUBLIC_BOOKING_URL }}
           NEXT_PUBLIC_CONTACT_EMAIL: ${{ vars.NEXT_PUBLIC_CONTACT_EMAIL || 'hallo@slimmekoppenzonderkoppijn.nl' }}
 
+      - uses: ./.github/actions/server-ssh
+        with:
+          ssh_key: ${{ secrets.SSH_KEY }}
+          ssh_host: ${{ secrets.SSH_HOST }}
       - name: Upload to server
         env:
-          SSH_KEY: ${{ secrets.SSH_KEY }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER || 'root' }}
         run: |
-          mkdir -p ~/.ssh
-          if printf '%s' "$SSH_KEY" | grep -q "BEGIN"; then
-            printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_deploy
-          else
-            printf '%s' "$SSH_KEY" | tr -d '\r\n ' | base64 -d > ~/.ssh/id_deploy
-          fi
-          chmod 600 ~/.ssh/id_deploy
-          if ! ssh-keygen -y -f ~/.ssh/id_deploy >/dev/null 2>&1; then
-            echo "::error::SSH_KEY is not a valid PRIVATE key. Paste the full output of 'cat ~/.ssh/fdh_deploy' (not the .pub file), including the BEGIN/END lines."
-            exit 1
-          fi
-          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
           rsync -az --delete \
             --exclude '.git/' --exclude '.github/' \
             --exclude '.env' --exclude '.env.*.local' \
@@ -78,31 +75,14 @@ jobs:
             -e "ssh -i ~/.ssh/id_deploy" \
             ./ "$SSH_USER@$SSH_HOST:/srv/slimmekoppen/"
 
+      # Restart + fast local health checks only (services up, routing per subdomain, admin pages render).
       - name: Install & restart
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER || 'root' }}
         run: ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" 'bash /srv/slimmekoppen/scripts/after-deploy.sh'
 
-      # Step 1 + all 13 demos against the live agent (from the server itself, so no rate limit).
-      # Runs on a manual dispatch with all_demos, or when the commit message contains [all-demos].
-      - name: All demos (live)
-        continue-on-error: true
-        if: ${{ inputs.all_demos || contains(github.event.head_commit.message, '[all-demos]') }}
-        env:
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_USER: ${{ secrets.SSH_USER || 'root' }}
-          DEMO_SITE: ${{ inputs.demo_site || 'svmbouw.nl' }}
+      - name: Next step
         run: |
-          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" "cd /srv/slimmekoppen/agent && timeout 1500 .venv/bin/python ../e2e/all_demos.py '$DEMO_SITE' nl" || rc=$?
-          echo "---- agent log (LLM timings, crawling, warnings)"
-          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" "journalctl -u slimmekoppen-agent --since '-30 min' --no-pager -o cat | grep -E 'LLM|read_site|crawl4ai|fetch |TLS|WARNING|ERROR|Traceback' | tail -150" || true
-          exit ${rc:-0}
-
-      # Opens the live site in a real browser and presses every button/link on every skin,
-      # plus one real demo run. Fails the workflow if anything is broken.
-      - name: Live click-test
-        run: |
-          pip install --quiet playwright
-          python -m playwright install --with-deps chromium >/dev/null
-          RUN_DEMO=1 python e2e/check_site.py
+          echo "### Deployed ${GITHUB_SHA::7}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Unit tests + build passed. Before a production release, run **Live E2E (pre-release)** (Actions tab, or \`gh workflow run e2e.yml\`)." >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,6 @@
+# Only what the smoke test needs (fake LLM + fake web): used by CI, cached between runs.
+starlette>=0.46
+sse-starlette>=2.2
+uvicorn>=0.34
+python-multipart>=0.0.20
+httpx>=0.28

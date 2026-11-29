@@ -1,0 +1,29 @@
+name: Server SSH
+description: Writes the deploy key and trusts the server host key (shared by deploy and live E2E).
+inputs:
+  ssh_key:
+    description: Private key (PEM or base64)
+    required: true
+  ssh_host:
+    description: Server host name or IP
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SSH_KEY: ${{ inputs.ssh_key }}
+        SSH_HOST: ${{ inputs.ssh_host }}
+      run: |
+        mkdir -p ~/.ssh
+        if printf '%s' "$SSH_KEY" | grep -q "BEGIN"; then
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_deploy
+        else
+          printf '%s' "$SSH_KEY" | tr -d '\r\n ' | base64 -d > ~/.ssh/id_deploy
+        fi
+        chmod 600 ~/.ssh/id_deploy
+        if ! ssh-keygen -y -f ~/.ssh/id_deploy >/dev/null 2>&1; then
+          echo "::error::SSH_KEY is not a valid PRIVATE key. Paste the full private key (not the .pub file), including the BEGIN/END lines."
+          exit 1
+        fi
+        ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
