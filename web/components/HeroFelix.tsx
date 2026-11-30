@@ -6,7 +6,7 @@ const POINTS = [
   "Beantwortet Kundenanfragen und Google-Bewertungen",
   "Erstellt Angebote in Minuten statt Stunden",
   "Verarbeitet Rechnungen und Dokumente",
-  "Spart Zeit und Kosten – ab 500 € im Monat",
+  "Spart Zeit und Kosten – ab 299 € im Monat",
 ];
 
 /** felix skin: German introduction left, Felix right — black, red and gold like his visual. */

@@ -6,7 +6,7 @@ import { eur, fmt, LOCALE } from "@/lib/i18n";
 import { ArrowRight } from "./icons";
 import { useLang, useT } from "./SkinProvider";
 
-export const DIGITAL_EMPLOYEE_FROM = 500;
+export const DIGITAL_EMPLOYEE_FROM = 299;
 
 export type RoiValues = {
   perMonth: number;
